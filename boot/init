@@ -1,0 +1,71 @@
+#!/bin/busybox sh
+# First-light test system for the Droid Eris. PID 1 of the test boot image: no Android, nothing on the phone's
+# flash is mounted or written. It shows information on the screen, opens a shell on the USB serial port, saves
+# its log to the SD card (one file, ERIS-TEST-LOG.TXT) and restarts into recovery by itself.
+B=/bin/busybox
+$B mkdir -p /proc /sys /dev /sd /tmp /sbin
+for a in cat ls ps mount umount dmesg stty reboot hexdump grep sync mkdir sleep tail head cut devmem echo date free \
+	kill dd wc rm sed find df i2cdetect i2cget base64 od md5sum timeout setsid cttyhack tr uptime; do $B ln -sf $B /bin/$a; done
+export PATH=/bin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+echo 1 > /proc/sys/kernel/panic
+
+arg() { for w in $(cat /proc/cmdline); do case "$w" in "$1="*) echo "${w#*=}"; return;; esac; done; echo "$2"; }
+STAY=$(arg eris.stay 180)	# seconds until the automatic restart into recovery
+
+# sign of life that needs no screen: green light on
+echo 1 > /sys/class/leds/green/brightness 2>/dev/null
+
+report() {
+	echo "ERIS TEST $(arg eris.build unknown)"
+	cat /proc/version
+	echo "--- cmdline"; cat /proc/cmdline
+	echo "--- memory"; grep -E 'MemTotal|MemFree|CmaTotal' /proc/meminfo; cat /proc/iomem
+	echo "--- screen"; cat /sys/devices/platform/soc/aa200000.display/vsync /sys/devices/platform/soc/aa200000.display/panel_power 2>&1
+	echo "--- touch"; cat /sys/bus/i2c/devices/0-0022/stats 2>&1
+	echo "--- inputs"; cat /proc/bus/input/devices
+	echo "--- interrupts"; cat /proc/interrupts
+	echo "--- power"; for p in /sys/class/power_supply/*; do echo "$p: $(cat $p/online $p/capacity $p/status 2>/dev/null | tr '\n' ' ')"; done
+	echo "--- sdio"; cat /sys/bus/sdio/devices/*/uevent 2>&1
+	echo "--- failed or waiting devices"; cat /sys/kernel/debug/devices_deferred 2>/dev/null
+	echo "--- kernel log"; dmesg
+}
+
+save() {	# to the SD card, if there is one with a FAT partition
+	for d in /dev/mmcblk0p1 /dev/mmcblk0; do
+		[ -b $d ] && mount -t vfat $d /sd 2>/dev/null && { report > /sd/ERIS-TEST-LOG.TXT; sync; umount /sd; return 0; }
+	done
+	return 1
+}
+
+# shell on the USB serial port, started again whenever it ends
+( while :; do [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
+
+T=/dev/tty0; [ -c $T ] || T=/dev/console
+sleep 3
+{
+	echo; echo "  DROID ERIS: LINUX IS RUNNING"; echo
+	echo "  $(cut -d' ' -f3 /proc/version)   $(grep MemTotal /proc/meminfo)"
+	echo "  touch: $(cat /sys/bus/i2c/devices/0-0022/stats 2>/dev/null || echo not found)"
+	echo; echo "  Touch the screen, roll the ball,"; echo "  press the keys."
+	echo "  Restart into recovery in $STAY s."; echo
+} > $T 2>&1
+if save; then echo "  Log saved to the SD card." > $T; else echo "  Log NOT saved: no SD card." > $T; fi
+
+# show input events for the rest of the time, one line each
+for e in /dev/input/event*; do
+	[ -c "$e" ] || continue
+	n=$(cat /sys/class/input/${e##*/}/device/name)
+	( hexdump -v -e '16/1 "%02x " "\n"' "$e" | while read -r l; do echo "$n $l"; echo "$n $l" >> /tmp/input.txt; done > $T ) &
+done
+
+# /tmp/stay (from the serial shell) keeps the system up until the kernel's own limit, hero_crumb.life
+i=0
+while [ $i -lt "$STAY" ] || [ -e /tmp/stay ]; do sleep 1; i=$((i + 1)); done
+save
+sync
+echo "  Restarting into recovery." > $T
+echo 0 > /sys/class/leds/green/brightness 2>/dev/null
+reboot -f
+while :; do sleep 60; done

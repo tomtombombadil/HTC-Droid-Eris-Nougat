@@ -1,0 +1,131 @@
+# Droid Eris: Android 7.1 port
+
+Goal: HeroNougat (Android 7.1.2_r39, Linux 7.3.8) running on Tom's HTC Droid Eris, so he can see how fast it feels and
+which apps work. Written on 2026-12-25 without access to the phone. **Everything below marked "unproven" is
+an expectation, not a result.** Update this file as things are proven or disproven.
+
+## Rules
+1. **Write only the `boot` partition**, with `tools/Install-ErisTestBoot.ps1`. Never write or erase the bootloader
+   (HBOOT), `radio`, `recovery`, `misc`, `system`, `cache` or `userdata`. No RUU, no S-OFF, no replacement HBOOT.
+   Recovery is the way back from every failed start, so it stays untouched.
+2. **Ask Tom before every flash**, saying what the image is and what should happen. Do not use `-Force`.
+3. Do not flash anything until steps 1 to 4 are done.
+4. Battery at 50 % or more before a flash.
+5. The PC is Windows: PowerShell only, no bash or Linux commands. Python only in a venv, installed with
+   `python -m pip install`. Console text never in DarkGreen, DarkBlue or Black.
+6. Do not clone the Linux source on Windows: it has file names Windows cannot store. Change the kernel by changing
+   `patches/`, push, and take the result from GitHub Actions. To see a kernel source file, read it on GitHub.
+7. Never commit HTC's files, `phone-backup/`, `logs/` or reports (they can hold serial numbers). `.gitignore` covers them.
+8. One change per test boot. Keep every log.
+
+## The phone
+HTC Droid Eris, Verizon (CDMA). MacRom MR6 (Android 2.3.4). `PB00100 XC SHIP S-ON`, `HBOOT-1.46.0000 (PB0010000)`,
+`MICROP-0111`, `TOUCH PANEL-MELFAS_45_17`, `RADIO-2.42.01.04.27`. Recovery: `RA-eris-v1.6.2`.
+A NAND backup is on the SD card (made without the ext part, which this card does not have).
+
+- **Recovery:** power off (pull the battery if needed), hold Volume Down + Power, then Volume Up. Proven by Tom.
+- **USB:** `VID_0BB4`; `PID_0C99` = with adb, `PID_0FF9` = storage only. Turn on Settings > Applications >
+  Development > USB debugging. If Windows has no driver: Google USB Driver, "Have Disk", "Android ADB Interface".
+- `fastboot boot` (try a kernel without writing it) is expected to be refused by this S-ON bootloader. Harmless to try.
+
+`docs/HARDWARE.md` has the addresses, pins and sources. The most important one: **the Eris RAM starts at 0x11200000,
+the Hero's at 0x19200000.** A Hero boot image can not work here. The community 2.6.35 Eris kernel also has the Hero's
+addresses and is wrong; HTC's 2.6.29 source is the reference.
+
+## Steps
+**1. See the phone.** `C:\platform-tools\adb.exe devices` while MR6 runs. Then `.\tools\Get-ErisInfo.ps1 -AdbPath
+C:\platform-tools\adb.exe` (read-only).
+
+**2. Compare the report with what the kernel assumes.** Stop and think if any of these differ:
+| Look for | Expected | If different |
+|---|---|---|
+| `/proc/cpuinfo` Hardware | `desirec` | the tools refuse to run |
+| `/proc/mtd` "boot" | `00280000 00020000` | the image size limit is wrong |
+| `/proc/iomem` "System RAM" | starts `11200000` | **do not flash**: the memory map is wrong |
+| End of that RAM | see the two layouts in `docs/HARDWARE.md` | note which one this phone has |
+| dmesg: panel type | 4, 6 or 11 | another number: picture without panel setup, still worth trying |
+| AMSS version | 4410 | the modem interface numbers may differ |
+
+**3. Test the way back.** From MR6: `adb reboot recovery`. Does it land in recovery by itself? The test kernel ends
+the same way (restart reason `0x77665502`). If it does not, every test needs Volume Down + Power instead.
+
+**4. Try the tools without flashing.** In recovery: `.\tools\Get-ErisLog.ps1`. `last_kmsg.txt` should hold the end of
+MR6's kernel log. This is how a failed start will be read, so it must work first.
+
+**5. First test boot.** Download `eris-kernel` from the newest green Actions run into `out\`, check it against its
+`SHA256SUMS`, ask Tom, then:
+```
+.\tools\Install-ErisTestBoot.ps1 -Image .\out\eris-test-boot.img
+.\tools\Get-ErisLog.ps1 -WaitSeconds 420
+```
+The first run also saves the original boot partition to `phone-backup\boot-original.img`. The phone should show kernel text,
+then "DROID ERIS: LINUX IS RUNNING", take touches and keys for 3 minutes, and restart into recovery. While it runs,
+`.\tools\Connect-ErisSerial.ps1 -Command 'dmesg | tail'` may reach a shell over USB (Tom's USB adapter must carry data).
+To go back to MR6 at any time: recovery, then `.\tools\Install-ErisTestBoot.ps1 -Restore`.
+
+**6. Fix what does not work**, in this order: starts at all > log readable > screen > restart to recovery > SD card >
+touch and keys > USB > battery > Wi-Fi. SD card, screen, touch and USB are enough for Android.
+
+**7. Android.** See below.
+
+## Reading a failed boot
+Leave the battery in: the log is in RAM. Wait 2 minutes (a watchdog restarts a hung kernel after 30 s, and after 600 s
+in any case), then get into recovery and run `Get-ErisLog.ps1`.
+
+| What happens | Likely meaning |
+|---|---|
+| HTC logo stays, restarts on its own, log shows our kernel | It ran. Read the end of `last_kmsg.txt` |
+| HTC logo stays, restarts, no log of ours | Died before the log was set up, or recovery did not accept the log (`recovery-dmesg.txt` says what it found) |
+| HTC logo stays for ever | Died before the watchdog: memory map or unpacking. Pull the battery, go to recovery, restore |
+| Green light on, screen black | Linux runs, the display does not. Look for `hero_mddi` in the log |
+| White or scrambled screen | Panel setup. Try `hero_mddi.reinit=1` |
+| Lands in the bootloader instead of recovery | HBOOT 1.46 ignores the restart reason (unproven) |
+
+The log area at physical 0x7a0000 is limited to 114,432 bytes of text because recovery's own kernel reserves
+the rest for error correction and would otherwise not find it.
+
+### Kernel command line switches (last argument of `boot/pack_eris.py`, in `ci/build-kernel.sh`)
+| Switch | Test image | Meaning |
+|---|---|---|
+| `eris.stay=N` | 180 | seconds before the restart into recovery; creating `/tmp/stay` over serial keeps it up |
+| `hero_crumb.wdog=N` | 30 | restart a hung kernel after N s |
+| `hero_crumb.life=N` | 600 | restart after N s whatever happens; 0 or absent = never |
+| `hero_mddi.reinit=1` | off | run HTC's whole panel start-up instead of keeping the bootloader's |
+| `hero_mddi.panel_power_off=1` | 0 | cut panel power when the screen sleeps. Only after waking works |
+| `hero_acpu.enable=1` | 0 | CPU speed changes. Turn on early: without it the CPU stays at the bootloader's speed |
+| `ci_hdrc_hero.vbus_follow=1` | 0 | turn USB off without a cable (power saving) |
+
+## What was checked without the phone
+- Both kernels compile; the device tree differs from the Hero's only in the intended places.
+- Touch: the decoder gives HTC's result for 4,000,000 random reports (`tests/`, runs in every build).
+- Screen: the start and sleep command lists for panel types 4 and 6 equal HTC's. Type 11 was only read, not run.
+- The boot image unpacks and starts in a CPU emulator at the Eris addresses with one of the two RAM layouts, reads
+  the bootloader's tags, and a crash asks for a restart into recovery. The emulator got no further than unpacking the test
+  system: **screen, touch, SD card, USB and the test system itself have never run anywhere.**
+- The PowerShell tools were run against a simulated phone (wrong phone, wrong image, failed write, restore). The
+  serial tool was only syntax-checked.
+
+## Step 7: Android
+Nothing has been built for this yet. HeroNougat does not need to be compiled again: take its release zip
+(`outhud/heronougat`, 1.0-beta7, the version whose kernel is used here; Tom downloads it) and change:
+1. **`boot.img`**: keep its ramdisk, replace the kernel with `zImage` + `eris.dtb`, use the Eris addresses
+   (`boot/pack_eris.py` has them), and keep the original command line plus what the Eris needs. Limit: 2,621,440 bytes, and 512
+   characters of command line. Leave `androidboot.hardware=hero` as it is: the init scripts are named after it.
+   In `default.prop`: `ro.product.model=Droid Eris`.
+2. **`system.img`** (ext4): replace `/system/lib/modules/*.ko` with the Eris modules and regenerate
+   `/system/etc/init/hero-modules.rc` (HeroNougat's `release/modules-rc.py`). Needs Linux: do it in GitHub Actions.
+3. **The installer** `META-INF/.../update-binary` checks `Hardware: hero` and wants ClockworkMod 2.5.0.7. Do not patch it
+   into passing. Copy `heroart/` to the SD card by hand and flash `boot.img` with our tool.
+4. **HTC's files**: HeroNougat accepts four files by SHA-256 (Wi-Fi firmware, microphone table, camera, GPU library).
+   Copy the Eris versions with `adb pull` (paths in HeroNougat's `release/installer/update-binary`) and compare them with
+   `Get-FileHash` against its `release/known-vendor.sha256`. Start without them (software drawing, no Wi-Fi), then add Wi-Fi
+   firmware first. The camera library is for another sensor: leave the camera off.
+5. **First start** with the GPU composer off (`HWC=0` in HeroNougat's `make-boot.sh` shows which properties and switches):
+   the Eris device tree has no GPU node yet. Its memory depends on the RAM layout; see `docs/HARDWARE.md`.
+6. The radio library expects a GSM modem. Set `hero.ril.autostart=0`. Calls and mobile data are not a goal: Verizon
+   has shut its CDMA network down.
+
+Known limits of HeroNougat itself: no WebView (apps that show web pages inside themselves will not work), Bluetooth
+not working, Android 7.1 apps built for ARMv7 only will not run on this ARMv6 processor.
+
+Android expects the SD card to hold about 1.6 GB of images.

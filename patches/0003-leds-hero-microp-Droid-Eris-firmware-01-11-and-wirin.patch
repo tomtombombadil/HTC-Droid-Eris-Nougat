@@ -1,0 +1,62 @@
+From 69a2a473c8a769a2a2a8042c678e145dde5f2c06 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:37:07 -0500
+Subject: [PATCH 3/4] leds: hero-microp: Droid Eris firmware (01 11) and wiring
+
+---
+ drivers/leds/leds-hero-microp.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/leds/leds-hero-microp.c b/drivers/leds/leds-hero-microp.c
+index d21cc4d33..ed4327f04 100644
+--- a/drivers/leds/leds-hero-microp.c
++++ b/drivers/leds/leds-hero-microp.c
+@@ -27,6 +27,7 @@
+  * GPL v2 (HTC original).
+  */
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+ #include <linux/leds.h>
+@@ -66,6 +67,8 @@ static const struct {
+ 	[L_BUTTON]	= { "button-backlight",	 7, MICROP_CFG_GPO,     255 },
+ 	[L_JOGBALL]	= { "jogball-backlight", 10, MICROP_CFG_PWM,      7 },
+ };
++/* Droid Eris (firmware 01 11): vendor microp_pins_2. Same pins, green and amber not inverted. */
++static bool desirec;
+ 
+ struct hero_microp;
+ struct hero_led {
+@@ -167,7 +170,8 @@ static int mp_config(struct hero_microp *mp)
+ 	int i, ret;
+ 
+ 	for (i = L_GREEN; i <= L_BUTTON; i++) {
+-		buf[0] = MICROP_CMD_PIN_CONFIG; buf[1] = hero_leds[i].pin; buf[2] = hero_leds[i].config;
++		buf[0] = MICROP_CMD_PIN_CONFIG; buf[1] = hero_leds[i].pin;
++		buf[2] = desirec ? MICROP_CFG_GPO : hero_leds[i].config;
+ 		ret = mp_write(mp, buf, 3);
+ 		if (ret)
+ 			return ret;
+@@ -573,10 +577,16 @@ static int hero_microp_probe(struct i2c_client *client)
+ 		return -ENODEV;
+ 	}
+ 	dev_info(&client->dev, "microp version [%02X][%02X]\n", ver[0], ver[1]);
+-	if (ver[0] != 0x01 || ver[1] != 0x0f) {
+-		dev_err(&client->dev, "register values are for firmware [01][0F] only: not touching it\n");
++	desirec = of_machine_is_compatible("htc,desirec");
++	if (ver[0] != 0x01 || ver[1] != (desirec ? 0x11 : 0x0f)) {
++		dev_err(&client->dev, "register values are for firmware [01][%02X] only: not touching it\n",
++			desirec ? 0x11 : 0x0f);
+ 		return -ENODEV;
+ 	}
++	if (desirec && (jack || light)) {	/* other interrupt line (GPIO 21) and pin roles: not ported */
++		dev_info(&client->dev, "headset and light sensor support is for the Hero only: off\n");
++		jack = light = 0;
++	}
+ 	mp = kzalloc(sizeof(*mp), GFP_KERNEL);
+ 	if (!mp)
+ 		return -ENOMEM;
+-- 
+2.43.0
+

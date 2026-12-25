@@ -1,0 +1,533 @@
+From e2f60e84220e8000cf299ac4ffd67d3e00173494 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:37:07 -0500
+Subject: [PATCH 1/4] input: desirec_melfas: Melfas touch panel of the HTC
+ Droid Eris
+
+---
+ drivers/input/touchscreen/Kconfig             |   7 +
+ drivers/input/touchscreen/Makefile            |   1 +
+ drivers/input/touchscreen/desirec_melfas.c    | 404 ++++++++++++++++++
+ .../input/touchscreen/desirec_melfas_decode.h |  72 ++++
+ 4 files changed, 484 insertions(+)
+ create mode 100644 drivers/input/touchscreen/desirec_melfas.c
+ create mode 100644 drivers/input/touchscreen/desirec_melfas_decode.h
+
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 448ac7e50..512e17f71 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -31,6 +31,13 @@ config TOUCHSCREEN_HERO_SYNAPTICS_RMI
+ 	  The Hero's Synaptics touch controller (I2C 0x20), from the vendor
+ 	  driver (3.4: port-3.4/0022); mainline rmi4 does not cover it.
+ 
++config TOUCHSCREEN_DESIREC_MELFAS
++	tristate "HTC Droid Eris Melfas touchscreen"
++	depends on I2C && GPIOLIB && OF
++	help
++	  The Melfas touch controller (I2C 0x22) of the HTC Droid Eris
++	  (desirec), including its HOME/MENU/BACK/SEARCH touch keys.
++
+ config TOUCHSCREEN_ADS7846
+ 	tristate "ADS7846/TSC2046/AD7873 and AD(S)7843 based touchscreens"
+ 	depends on SPI_MASTER
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index 3e3090dc3..c1df5571f 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -120,3 +120,4 @@ obj-$(CONFIG_TOUCHSCREEN_IQS7211)	+= iqs7211.o
+ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
+ obj-$(CONFIG_TOUCHSCREEN_HERO_SYNAPTICS_RMI)	+= hero_synaptics_rmi.o
++obj-$(CONFIG_TOUCHSCREEN_DESIREC_MELFAS)	+= desirec_melfas.o
+diff --git a/drivers/input/touchscreen/desirec_melfas.c b/drivers/input/touchscreen/desirec_melfas.c
+new file mode 100644
+index 000000000..0c9cf4cf9
+--- /dev/null
++++ b/drivers/input/touchscreen/desirec_melfas.c
+@@ -0,0 +1,404 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HTC Droid Eris (desirec) Melfas touchscreen: I2C 0x22, attention line active low.
++ *
++ * Source: HTC's 2.6.29 drivers/input/touchscreen/melfas_tsi.c (Google 2007, HTC 2009): the same wake
++ *         pulse, operation-mode sequence, register map and 10/11-byte report decode.
++ * Changed for mainline: threaded one-shot level-low interrupt instead of disable_irq + workqueue,
++ *         multitouch protocol B (2 slots) with single-touch emulation, bounded retries, a storm guard,
++ *         standard PM callbacks instead of earlysuspend.
++ * Keys:   HOME/MENU/BACK/SEARCH on this phone are a strip of the touch panel, not switches. The
++ *         controller reports them as an X position with no Y. HTC reported y = 490 and left the rest to
++ *         Android's virtualkeys file; here they are real key events on their own input device, so every
++ *         userland sees them. Key centres are HTC's (board-desirec.c, desirec_virtual_keys_show).
++ *
++ * DT: compatible "htc,desirec-melfas"; interrupts-extended (level low); power-gpios (TP_EN),
++ *     wake-gpios (pulse high to wake).
++ */
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/input.h>
++#include <linux/input/mt.h>
++#include <linux/interrupt.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/workqueue.h>
++#include "desirec_melfas_decode.h"
++
++#define REG_OP_MODE		0x01
++#define REG_X_SIZE		0x08
++#define REG_Y_SIZE		0x0a
++#define REG_INPUT		0x10
++#define REG_SENSOR_REV		0x20
++#define REG_HW_REV		0x21
++#define REG_COMPAT		0x22
++#define REG_FW_VER		0x23
++#define REG_WAKE		0x55	/* address-only write before leaving sleep */
++
++#define MODE_SLEEP		0x00
++#define MODE_ACTIVE		BIT(1)
++#define MODE_IDLE		BIT(2)
++#define MODE_POLLING		BIT(6)	/* set: the controller is not in interrupt mode */
++
++#define MELFAS_TRIES		10
++#define MELFAS_REPORT_TRIES	3
++#define MELFAS_FAIL_LIMIT	5	/* consecutive bad reads before a controller reset */
++#define MELFAS_IRQ_LIMIT	400	/* per second */
++#define MELFAS_BACKOFF_MS	1000
++
++struct melfas {
++	struct i2c_client *client;
++	struct input_dev *input, *keys;
++	struct gpio_desc *power, *wake;
++	struct delayed_work reenable;
++	u8 sensor_rev;
++	unsigned int max_x, max_y, key;
++	unsigned int fail_run, irq_count;
++	unsigned long irq_window;
++	unsigned long n_reports, n_fail, n_backoff, n_reset;
++};
++
++static int melfas_read(struct melfas *ts, u8 reg, u8 *buf, int len, int tries)
++{
++	struct i2c_msg msg[2] = {
++		{ .addr = ts->client->addr, .flags = 0, .len = 1, .buf = &reg },
++		{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = len, .buf = buf },
++	};
++
++	while (tries--) {
++		if (i2c_transfer(ts->client->adapter, msg, 2) == 2)
++			return 0;
++		if (tries)
++			msleep(10);
++	}
++	return -EIO;
++}
++
++static int melfas_write(struct melfas *ts, const u8 *buf, int len, int tries)
++{
++	while (tries--) {
++		if (i2c_master_send(ts->client, buf, len) == len)
++			return 0;
++		if (tries)
++			msleep(10);
++	}
++	return -EIO;
++}
++
++/* vendor melfas_i2c_op_mode_switch(ACTIVE): address write 0x55, then poll the mode register */
++static int melfas_activate(struct melfas *ts)
++{
++	static const u8 wake = REG_WAKE;
++	u8 mode;
++	int i;
++
++	for (i = 1; i <= MELFAS_TRIES; i++) {
++		if (i % 5 == 1) {
++			melfas_write(ts, &wake, 1, 2);
++			msleep(15);
++		}
++		msleep(10);
++		if (!melfas_read(ts, REG_OP_MODE, &mode, 1, 2) && (mode & MODE_ACTIVE))
++			return 0;
++	}
++	return -EIO;
++}
++
++static int melfas_set_mode(struct melfas *ts, u8 mode)
++{
++	const u8 cmd[2] = { REG_OP_MODE, mode };
++
++	return melfas_write(ts, cmd, 2, MELFAS_TRIES);
++}
++
++static void melfas_wake_pulse(struct melfas *ts)
++{
++	gpiod_set_value_cansleep(ts->wake, 1);
++	msleep(40);
++	gpiod_set_value_cansleep(ts->wake, 0);
++}
++
++/* vendor touch_reset() */
++static void melfas_reset(struct melfas *ts)
++{
++	ts->n_reset++;
++	gpiod_set_value_cansleep(ts->power, 0);
++	usleep_range(2000, 3000);
++	gpiod_set_value_cansleep(ts->power, 1);
++	msleep(260);
++	melfas_wake_pulse(ts);
++}
++
++static void melfas_set_key(struct melfas *ts, unsigned int key)
++{
++	if (key == ts->key)
++		return;
++	if (ts->key)
++		input_report_key(ts->keys, ts->key, 0);
++	if (key)
++		input_report_key(ts->keys, key, 1);
++	input_sync(ts->keys);
++	ts->key = key;
++}
++
++static void melfas_report(struct melfas *ts, const struct melfas_frame *f)
++{
++	struct input_dev *in = ts->input;
++	int i;
++
++	for (i = 0; i < MELFAS_SLOTS; i++) {
++		bool on = i < f->fingers;
++
++		input_mt_slot(in, i);
++		input_mt_report_slot_state(in, MT_TOOL_FINGER, on);
++		if (!on)
++			continue;
++		input_report_abs(in, ABS_MT_POSITION_X, min(f->x[i], ts->max_x));
++		input_report_abs(in, ABS_MT_POSITION_Y, min(f->y[i], ts->max_y));
++		input_report_abs(in, ABS_MT_PRESSURE, f->pressure);
++		input_report_abs(in, ABS_MT_TOUCH_MAJOR, f->pressure);
++		input_report_abs(in, ABS_MT_WIDTH_MAJOR, f->width);
++	}
++	input_mt_report_pointer_emulation(in, true);
++	input_sync(in);
++	melfas_set_key(ts, f->key_x ? melfas_key_at(f->key_x) : 0);
++	ts->n_reports++;
++}
++
++static void melfas_backoff(struct melfas *ts, const char *why)
++{
++	ts->n_backoff++;
++	dev_warn_ratelimited(&ts->client->dev, "%s: IRQ off for %d ms (reports %lu, failed %lu)\n",
++			     why, MELFAS_BACKOFF_MS, ts->n_reports, ts->n_fail);
++	disable_irq_nosync(ts->client->irq);
++	schedule_delayed_work(&ts->reenable, msecs_to_jiffies(MELFAS_BACKOFF_MS));
++}
++
++static void melfas_reenable(struct work_struct *work)
++{
++	struct melfas *ts = container_of(work, struct melfas, reenable.work);
++
++	ts->irq_count = 0;
++	ts->irq_window = jiffies;
++	enable_irq(ts->client->irq);
++}
++
++static irqreturn_t melfas_irq(int irq, void *dev_id)
++{
++	struct melfas *ts = dev_id;
++	struct melfas_frame f;
++	u8 buf[MELFAS_REPORT_MAX] = { };
++	int len = melfas_report_len(ts->sensor_rev);
++
++	if (time_after(jiffies, ts->irq_window + HZ)) {
++		ts->irq_window = jiffies;
++		ts->irq_count = 0;
++	}
++	if (++ts->irq_count > MELFAS_IRQ_LIMIT) {
++		melfas_backoff(ts, "interrupt storm");
++		return IRQ_HANDLED;
++	}
++	if (melfas_read(ts, REG_INPUT, buf, len, MELFAS_REPORT_TRIES)) {
++		ts->n_fail++;
++		if (++ts->fail_run >= MELFAS_FAIL_LIMIT) {
++			ts->fail_run = 0;
++			melfas_reset(ts);
++			if (melfas_set_mode(ts, MODE_IDLE))
++				melfas_backoff(ts, "no answer after reset");
++		}
++		return IRQ_HANDLED;
++	}
++	ts->fail_run = 0;
++	if (melfas_decode(ts->sensor_rev, buf, &f))
++		melfas_report(ts, &f);
++	return IRQ_HANDLED;
++}
++
++static ssize_t stats_show(struct device *dev, struct device_attribute *attr, char *b)
++{
++	struct melfas *ts = i2c_get_clientdata(to_i2c_client(dev));
++
++	return sysfs_emit(b, "reports %lu failed %lu backoffs %lu resets %lu sensor_rev 0x%02x max %ux%u\n",
++			  ts->n_reports, ts->n_fail, ts->n_backoff, ts->n_reset, ts->sensor_rev,
++			  ts->max_x, ts->max_y);
++}
++static DEVICE_ATTR_RO(stats);
++static struct attribute *melfas_attrs[] = { &dev_attr_stats.attr, NULL };
++ATTRIBUTE_GROUPS(melfas);
++
++static int melfas_probe(struct i2c_client *client)
++{
++	static const unsigned int keys[] = { KEY_HOMEPAGE, KEY_MENU, KEY_BACK, KEY_SEARCH };
++	struct device *dev = &client->dev;
++	struct melfas *ts;
++	u8 mode, hw = 0, compat = 0, fw = 0, xy[2];
++	int ret, i;
++
++	if (!client->irq)
++		return -EINVAL;
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
++		return -ENODEV;
++	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
++	if (!ts)
++		return -ENOMEM;
++	ts->client = client;
++	INIT_DELAYED_WORK(&ts->reenable, melfas_reenable);
++	i2c_set_clientdata(client, ts);
++
++	ts->wake = devm_gpiod_get(dev, "wake", GPIOD_OUT_LOW);
++	if (IS_ERR(ts->wake))
++		return dev_err_probe(dev, PTR_ERR(ts->wake), "wake gpio\n");
++	ts->power = devm_gpiod_get(dev, "power", GPIOD_ASIS);
++	if (IS_ERR(ts->power))
++		return dev_err_probe(dev, PTR_ERR(ts->power), "power gpio\n");
++	i = gpiod_get_value_cansleep(ts->power);
++	ret = gpiod_direction_output(ts->power, 1);
++	if (ret)
++		return ret;
++	if (i <= 0)			/* HBOOT normally leaves it on */
++		msleep(260);
++
++	melfas_wake_pulse(ts);
++	if (melfas_activate(ts)) {
++		melfas_reset(ts);
++		ret = melfas_activate(ts);
++		if (ret)
++			return dev_err_probe(dev, ret, "no answer at 0x%02x\n", client->addr);
++	}
++	ret = melfas_read(ts, REG_OP_MODE, &mode, 1, MELFAS_TRIES);
++	if (!ret)
++		ret = melfas_read(ts, REG_SENSOR_REV, &ts->sensor_rev, 1, MELFAS_TRIES);
++	if (!ret)
++		ret = melfas_read(ts, REG_HW_REV, &hw, 1, MELFAS_TRIES);
++	if (!ret)
++		ret = melfas_read(ts, REG_COMPAT, &compat, 1, MELFAS_TRIES);
++	if (!ret)
++		ret = melfas_read(ts, REG_FW_VER, &fw, 1, MELFAS_TRIES);
++	if (!ret)
++		ret = melfas_read(ts, REG_X_SIZE, xy, 2, MELFAS_TRIES);
++	if (ret)
++		return dev_err_probe(dev, ret, "identification read failed\n");
++	ts->max_x = (xy[0] & 3) << 8 | xy[1];
++	ret = melfas_read(ts, REG_Y_SIZE, xy, 2, MELFAS_TRIES);
++	if (ret)
++		return ret;
++	ts->max_y = (xy[0] & 3) << 8 | xy[1];
++	dev_info(dev, "Melfas sensor 0x%02x hw 0x%02x compat 0x%02x fw 0x%02x, %ux%u, mode 0x%02x\n",
++		 ts->sensor_rev, hw, compat, fw, ts->max_x, ts->max_y, mode);
++	if (ts->sensor_rev != MELFAS_DIAMOND && ts->sensor_rev != MELFAS_TRIANGLE)
++		dev_warn(dev, "unknown sensor pattern 0x%02x: decoding as triangle, as HTC's driver would\n",
++			 ts->sensor_rev);
++	if (!ts->max_x || !ts->max_y)
++		return dev_err_probe(dev, -EINVAL, "bad panel size\n");
++	if (mode & MODE_POLLING)
++		return dev_err_probe(dev, -EINVAL, "controller is in polling mode (0x%02x)\n", mode);
++
++	ts->keys = devm_input_allocate_device(dev);
++	ts->input = devm_input_allocate_device(dev);
++	if (!ts->keys || !ts->input)
++		return -ENOMEM;
++	ts->keys->name = "desirec-touch-keys";
++	ts->keys->id.bustype = BUS_I2C;
++	for (i = 0; i < ARRAY_SIZE(keys); i++)
++		input_set_capability(ts->keys, EV_KEY, keys[i]);
++	ret = input_register_device(ts->keys);
++	if (ret)
++		return ret;
++
++	ts->input->name = "melfas-tsi-touchscreen";
++	ts->input->id.bustype = BUS_I2C;
++	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->max_x, 0, 0);
++	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->max_y, 0, 0);
++	input_set_abs_params(ts->input, ABS_MT_PRESSURE, 0, 255, 0, 0);
++	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
++	input_set_abs_params(ts->input, ABS_MT_WIDTH_MAJOR, 0, 15, 0, 0);
++	ret = input_mt_init_slots(ts->input, MELFAS_SLOTS, INPUT_MT_DIRECT);
++	if (ret)
++		return ret;
++	ret = input_register_device(ts->input);
++	if (ret)
++		return ret;
++
++	ret = melfas_set_mode(ts, MODE_IDLE);
++	if (ret)
++		return dev_err_probe(dev, ret, "idle mode\n");
++	msleep(150);			/* vendor: no other command to the controller for 150 ms */
++	ts->irq_window = jiffies;
++	return devm_request_threaded_irq(dev, client->irq, NULL, melfas_irq,
++					 IRQF_TRIGGER_LOW | IRQF_ONESHOT, "desirec-melfas", ts);
++}
++
++static void melfas_remove(struct i2c_client *client)
++{
++	struct melfas *ts = i2c_get_clientdata(client);
++
++	disable_irq(client->irq);
++	cancel_delayed_work_sync(&ts->reenable);
++	melfas_set_mode(ts, MODE_SLEEP);
++}
++
++static int melfas_suspend(struct device *dev)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct melfas *ts = i2c_get_clientdata(client);
++
++	disable_irq(client->irq);
++	if (cancel_delayed_work_sync(&ts->reenable))
++		enable_irq(client->irq);	/* the storm back-off held one more disable */
++	melfas_set_key(ts, 0);
++	if (ts->sensor_rev == MELFAS_DIAMOND)
++		melfas_wake_pulse(ts);
++	melfas_set_mode(ts, MODE_SLEEP);
++	gpiod_set_value_cansleep(ts->power, 0);
++	return 0;
++}
++
++static int melfas_resume(struct device *dev)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct melfas *ts = i2c_get_clientdata(client);
++
++	gpiod_set_value_cansleep(ts->power, 1);
++	if (ts->sensor_rev == MELFAS_DIAMOND)
++		melfas_wake_pulse(ts);
++	if (melfas_set_mode(ts, MODE_IDLE)) {
++		melfas_reset(ts);
++		if (melfas_set_mode(ts, MODE_IDLE))
++			dev_err(dev, "no answer after resume\n");
++	}
++	ts->irq_count = 0;
++	ts->irq_window = jiffies;
++	enable_irq(client->irq);
++	return 0;
++}
++static DEFINE_SIMPLE_DEV_PM_OPS(melfas_pm, melfas_suspend, melfas_resume);
++
++static const struct of_device_id melfas_of_match[] = {
++	{ .compatible = "htc,desirec-melfas" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, melfas_of_match);
++
++static const struct i2c_device_id melfas_id[] = {
++	{ "desirec-melfas", 0 },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, melfas_id);
++
++static struct i2c_driver melfas_driver = {
++	.driver = {
++		.name = "desirec-melfas",
++		.of_match_table = melfas_of_match,
++		.pm = pm_sleep_ptr(&melfas_pm),
++		.dev_groups = melfas_groups,
++	},
++	.probe = melfas_probe,
++	.remove = melfas_remove,
++	.id_table = melfas_id,
++};
++module_i2c_driver(melfas_driver);
++
++MODULE_DESCRIPTION("HTC Droid Eris Melfas touchscreen");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/input/touchscreen/desirec_melfas_decode.h b/drivers/input/touchscreen/desirec_melfas_decode.h
+new file mode 100644
+index 000000000..1ec485016
+--- /dev/null
++++ b/drivers/input/touchscreen/desirec_melfas_decode.h
+@@ -0,0 +1,72 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Melfas report decode for the Droid Eris, from HTC's melfas_ts_report(). Kept apart from the driver and
++ * free of kernel calls so that it can be tested on a PC (tests/melfas-decode in the Eris repository).
++ *
++ * Report at register 0x10, 11 bytes (diamond pattern, 0x45) or 10 (triangle, 0x41):
++ *   0  bits 1:0 finger count, 4:3 X1[9:8], 6:5 Y1[9:8], 7 key-strip X bit 8
++ *   1  X1[7:0]   2  Y1[7:0]   3  pressure   4  key-strip X[7:0]
++ *   6  bits 4:3 X2[9:8], 6:5 Y2[9:8]        7  X2[7:0]   8  Y2[7:0]
++ *   last byte: contact width, in half units
++ */
++#ifndef _DESIREC_MELFAS_DECODE_H
++#define _DESIREC_MELFAS_DECODE_H
++
++#define MELFAS_TRIANGLE		0x41
++#define MELFAS_DIAMOND		0x45
++#define MELFAS_SLOTS		2
++#define MELFAS_REPORT_MAX	11
++#define MELFAS_PALM_WIDTH	10
++
++struct melfas_frame {
++	unsigned int fingers;		/* 0..2 */
++	unsigned int x[MELFAS_SLOTS], y[MELFAS_SLOTS];
++	unsigned int pressure, width;
++	unsigned int key_x;		/* key strip position, 0 = not on the strip */
++};
++
++static inline int melfas_report_len(u8 sensor_rev)
++{
++	return sensor_rev == MELFAS_DIAMOND ? 11 : 10;
++}
++
++/* false: a frame HTC's driver ignores (3 "fingers" or a contact wider than a finger) */
++static inline bool melfas_decode(u8 sensor_rev, const u8 *b, struct melfas_frame *f)
++{
++	unsigned int count = b[0] & 3, w = b[melfas_report_len(sensor_rev) - 1];
++
++	f->width = w / 2 + w % 2;
++	f->pressure = b[3];
++	f->x[0] = b[1] | (b[0] & 0x18) << 5;
++	f->y[0] = b[2] | (b[0] & 0x60) << 3;
++	f->x[1] = b[7] | (b[6] & 0x18) << 5;
++	f->y[1] = b[8] | (b[6] & 0x60) << 3;
++	f->key_x = (b[0] & 0x80) << 1 | b[4];
++	if (sensor_rev == MELFAS_TRIANGLE)
++		f->key_x = f->key_x * 320 / 255;
++	if (f->key_x) {			/* on the key strip: no screen contact */
++		f->fingers = 0;
++		return true;
++	}
++	if (count == 3 || (count && f->width > MELFAS_PALM_WIDTH))
++		return false;
++	f->fingers = count;
++	return true;
++}
++
++/* HTC's key areas: centre, width = HOME 30,58  MENU 112,94  BACK 215,78  SEARCH 295,48 */
++static inline unsigned int melfas_key_at(unsigned int x)
++{
++	static const struct { unsigned short centre, width, key; } k[] = {
++		{ 30, 58, KEY_HOMEPAGE }, { 112, 94, KEY_MENU },
++		{ 215, 78, KEY_BACK }, { 295, 48, KEY_SEARCH },
++	};
++	unsigned int i;
++
++	for (i = 0; i < 4; i++)
++		if (x + k[i].width / 2 >= k[i].centre && x <= k[i].centre + k[i].width / 2)
++			return k[i].key;
++	return 0;
++}
++
++#endif
+-- 
+2.43.0
+

@@ -1,0 +1,1071 @@
+From 44aa1996bae36fdb995c6870d674434da31a027b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:37:08 -0500
+Subject: [PATCH 4/4] ARM: msm7x00: HTC Droid Eris (desirec) board, device tree
+ and configs
+
+---
+ arch/arm/boot/dts/qcom/Makefile            |   3 +-
+ arch/arm/boot/dts/qcom/msm7600-desirec.dts | 320 +++++++++++++++++++++
+ arch/arm/configs/desirec_defconfig         | 205 +++++++++++++
+ arch/arm/configs/desirec_test_defconfig    | 141 +++++++++
+ arch/arm/mach-msm7x00/Kconfig              |   9 +
+ arch/arm/mach-msm7x00/Makefile             |   1 +
+ arch/arm/mach-msm7x00/acpuclock-hero.c     |   2 +-
+ arch/arm/mach-msm7x00/board-desirec.c      | 227 +++++++++++++++
+ arch/arm/mach-msm7x00/hero_crumb.c         |   5 +-
+ arch/arm/mach-msm7x00/hero_dbgc.c          |   9 +
+ include/linux/hero_crumb.h                 |   6 +
+ 11 files changed, 925 insertions(+), 3 deletions(-)
+ create mode 100644 arch/arm/boot/dts/qcom/msm7600-desirec.dts
+ create mode 100644 arch/arm/configs/desirec_defconfig
+ create mode 100644 arch/arm/configs/desirec_test_defconfig
+ create mode 100644 arch/arm/mach-msm7x00/board-desirec.c
+
+diff --git a/arch/arm/boot/dts/qcom/Makefile b/arch/arm/boot/dts/qcom/Makefile
+index 0904f3311..c6b899e6b 100644
+--- a/arch/arm/boot/dts/qcom/Makefile
++++ b/arch/arm/boot/dts/qcom/Makefile
+@@ -64,6 +64,7 @@ dtb-$(CONFIG_ARCH_QCOM) += \
+ 	qcom-sdx65-mtp.dtb
+ 
+ dtb-$(CONFIG_ARCH_MSM7X00) += \
+-	msm7200a-hero.dtb
++	msm7200a-hero.dtb \
++	msm7600-desirec.dtb
+ 
+ dtb-$(CONFIG_MSM7X00_DMOV) += msm7200a-hero-dmov.dtb
+diff --git a/arch/arm/boot/dts/qcom/msm7600-desirec.dts b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+new file mode 100644
+index 000000000..09bb17f58
+--- /dev/null
++++ b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+@@ -0,0 +1,320 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HTC Droid Eris (desirec, PB00100, MSM7600). Derived from msm7200a-hero.dts (the GSM Hero).
++ *
++ * Every value that differs from the Hero comes from HTC's 2.6.29 desirec sources (see board-desirec.c):
++ *   RAM 0x11200000; panel reset GPIO 26; Melfas touch 0x22 (IRQ 36, TP_EN 109, wake 80); Wi-Fi/Bluetooth
++ *   32 kHz oscillator on gp4 (on the Hero gp4 is a PANEL rail and the oscillator is on rftx); no switched
++ *   "wlan" supply; two volume keys, SEND and the trackball press on the key matrix.
++ * Boot image addresses: kernel 0x11208000, ramdisk 0x12200000, tags 0x11200100.
++ */
++/dts-v1/;
++
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++
++/ {
++	model = "HTC Droid Eris";
++	compatible = "htc,desirec", "qcom,msm7200a";
++	interrupt-parent = <&vic>;
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	/* the SD card is mmc0 / mmcblk0 (as on 3.4), the WL1251 slot mmc1 */
++	aliases {
++		mmc0 = &sdcc2;
++		mmc1 = &sdcc1;
++	};
++
++	chosen {
++		/* replaced by the HBOOT ATAG cmdline (ATAG_DTB_COMPAT_CMDLINE_FROM_BOOTLOADER) */
++		bootargs = "panic=1 nohz=off highres=off";
++	};
++
++	/*
++	 * RAM that exists in both layouts of this phone (110 MiB); desirec_dt_fixup() adds the other 88 MiB from
++	 * HBOOT's tag. AMSS (the modem) owns 0x10000000-0x111fffff: this node must never reach below 0x11200000.
++	 */
++	memory@11200000 {
++		device_type = "memory";
++		reg = <0x11200000 0x06e00000>;
++	};
++
++	/* vendor desirec_keymap_2 (boards after XB). HOME/MENU/BACK/SEARCH are on the touch panel. */
++	keypad {
++		compatible = "gpio-matrix-keypad";
++		row-gpios = <&gpio 42 GPIO_ACTIVE_LOW>, <&gpio 41 GPIO_ACTIVE_LOW>, <&gpio 40 GPIO_ACTIVE_LOW>;
++		col-gpios = <&gpio 35 GPIO_ACTIVE_LOW>, <&gpio 34 GPIO_ACTIVE_LOW>, <&gpio 33 GPIO_ACTIVE_LOW>;
++		linux,keymap = <
++			MATRIX_KEY(1, 0, KEY_VOLUMEUP)
++			MATRIX_KEY(2, 0, KEY_SEND)
++			MATRIX_KEY(1, 1, KEY_VOLUMEDOWN)
++			MATRIX_KEY(2, 2, KEY_REPLY)	/* trackball press, as on the Hero */
++		>;
++		/* 6.x matrix_keypad: polarity comes from this property only; without it the
++		 * driver flips the GPIO_ACTIVE_LOW flags back to active high (L7 t1: no events) */
++		gpio-activelow;
++		col-scan-delay-us = <40>;
++		debounce-delay-ms = <20>;
++		linux,no-autorepeat;
++		wakeup-source;
++	};
++
++	gpio-keys {
++		compatible = "gpio-keys";
++
++		power {
++			label = "power";
++			gpios = <&gpio 20 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_END>;
++			debounce-interval = <5>;
++			wakeup-source;
++		};
++	};
++
++	reserved-memory {
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		/* HBOOT's ATAG list (tags_addr 0x11200100): HTC tags (panel, skuid, WL1251
++		 * calibration) are read from here after boot; keep the page intact */
++		atags@11200000 {
++			reg = <0x11200000 0x1000>;
++		};
++	};
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		/* apps "VIC" (not a PL190): 64 lines, 2 cells (line, IRQ_TYPE_*) */
++		vic: interrupt-controller@c0000000 {
++			compatible = "qcom,msm7x00-vic";
++			reg = <0xc0000000 0x1000>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++		};
++
++		/* the modem's clock controller, through proc_comm: cell = P_* id (3.4 clock-pcom.h) */
++		clocks: clock-controller {
++			compatible = "qcom,msm7x00-pcom-clocks";
++			#clock-cells = <1>;
++		};
++
++		/* GPIO 0-121 (banks 0-5); 25 = PS_HOLD, owned by the restart chain */
++		gpio: gpio@a9200000 {
++			compatible = "qcom,msm7x00-gpio";
++			reg = <0xa9200000 0x1000>, <0xa9300000 0x1000>;
++			gpio-controller;
++			#gpio-cells = <2>;
++			gpio-reserved-ranges = <25 1>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			interrupts = <32 IRQ_TYPE_LEVEL_HIGH>, <33 IRQ_TYPE_LEVEL_HIGH>;	/* GPIO_GROUP1/2 */
++		};
++
++		/* HSUSB: ChipIdea core (CAPLENGTH at +0x100), external ULPI PHY; INT_USB_HS = 32 + 15 */
++		usb@a0800000 {
++			compatible = "qcom,msm7x00-hsusb";
++			reg = <0xa0800000 0x400>;
++			interrupts = <47 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clocks 36>, <&clocks 37>;	/* usb_hs_clk, usb_hs_p_clk */
++			clock-names = "core", "iface";
++			phy-reset-gpios = <&gpio 100 GPIO_ACTIVE_LOW>;
++		};
++
++		/* SMD/SMSM in SMEM (0x01f00000, static map): A9_M2A_0 = SMD, A9_M2A_5 = SMSM */
++		smd {
++			compatible = "qcom,msm7x00-smd";
++			interrupts = <0 IRQ_TYPE_EDGE_RISING>, <5 IRQ_TYPE_EDGE_RISING>;
++		};
++
++		/* PMIC vregs through proc_comm (3.4 vreg.c ids); level set on enable */
++		vregs {
++			compatible = "qcom,msm7x00-pcom-vregs";
++
++			vreg_wlosc: gp4 {	/* 32 kHz oscillator for WL1251 + BRF6350 (vendor vreg_wifi_osc) */
++				qcom,vreg-id = <7>;
++				qcom,pcom-mv = <1800>;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-always-on;
++			};
++
++			vreg_gp6: gp6 {		/* SD slot */
++				qcom,vreg-id = <23>;
++				regulator-min-microvolt = <2850000>;
++				regulator-max-microvolt = <2850000>;
++			};
++		};
++
++		/* The vendor kernel switches no WL1251 supply on this phone, only WIFI_EN and the oscillator. This one
++		 * only tells the MMC core which I/O voltage the chip reports. */
++		wlan_supply: wlan-supply {
++			compatible = "regulator-fixed";
++			regulator-name = "wlan-supply";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-always-on;
++		};
++
++		/* WL1251 on SDCC1: WIFI_EN = GPIO 102 (pwrseq), IRQ = GPIO 29 rising (2002) */
++		wifi_pwrseq: wifi-pwrseq {
++			compatible = "mmc-pwrseq-simple";
++			reset-gpios = <&gpio 102 GPIO_ACTIVE_LOW>;
++			post-power-on-delay-ms = <100>;
++			power-off-delay-us = <100000>;
++		};
++
++		sdcc1: mmc@a0400000 {
++			compatible = "arm,pl18x", "arm,primecell";
++			arm,primecell-periphid = <0x00051170>;
++			reg = <0xa0400000 0x1000>;
++			interrupts = <24 IRQ_TYPE_LEVEL_HIGH>;	/* INT_SDC1_0: cmd + PIO (msm_sdcc) */
++			clocks = <&clocks 19>, <&clocks 20>;	/* sdc1_clk, sdc1_p_clk */
++			clock-names = "mclk", "apb_pclk";
++			bus-width = <4>;
++			max-frequency = <20000000>;
++			non-removable;
++			cap-power-off-card;
++			no-sd;
++			no-mmc;
++			vmmc-supply = <&wlan_supply>;
++			mmc-pwrseq = <&wifi_pwrseq>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			wifi@1 {
++				compatible = "ti,wl1251";
++				reg = <1>;
++				interrupts-extended = <&gpio 29 IRQ_TYPE_EDGE_RISING>;
++			};
++		};
++
++		/* Old ADM: expose ONLY the vendor-proven apps SDCC2 resource. */
++		dmov: dma-controller@a9700000 {
++			compatible = "qcom,msm7200a-dmov";
++			reg = <0xa9700000 0x1000>;
++			interrupts = <21 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clocks 1>;
++			clock-names = "adm";
++			#dma-cells = <2>; /* hardware channel, CRCI */
++		};
++
++		/* microSD: SDCC2, old DMOV DMA (armmmci.msm7x00_dma=0: PIO), one IRQ; CD polled */
++		sdcc2: mmc@a0500000 {
++			compatible = "arm,pl18x", "arm,primecell";
++			arm,primecell-periphid = <0x00051170>;
++			reg = <0xa0500000 0x1000>;
++			interrupts = <26 IRQ_TYPE_LEVEL_HIGH>;	/* INT_SDC2_0: cmd + PIO (msm_sdcc) */
++			clocks = <&clocks 21>, <&clocks 22>;	/* sdc2_clk, sdc2_p_clk */
++			clock-names = "mclk", "apb_pclk";
++			bus-width = <4>;
++			max-frequency = <50000000>;
++			cap-sd-highspeed;
++			no-sdio;
++			no-mmc;
++			vmmc-supply = <&vreg_gp6>;
++			/* One bidirectional channel. SDCC1 deliberately has no DMA phandle. */
++			dmas = <&dmov 8 7>;
++			dma-names = "rx";
++			cd-gpios = <&gpio 38 GPIO_ACTIVE_LOW>;
++			broken-cd;	/* polled: a CD interrupt stormed on 3.4 (M4 4d d5) */
++		};
++
++		/* I2C (vendor i2c-msm, PIO): touch 0x22, microP 0x66, compass, accelerometer; INT_PWB_I2C = 34 */
++		i2c: i2c@a9900000 {
++			compatible = "qcom,msm7x00-i2c";
++			reg = <0xa9900000 0x1000>;
++			interrupts = <34 IRQ_TYPE_EDGE_RISING>;
++			clocks = <&clocks 9>;		/* i2c_clk */
++			clock-frequency = <100000>;
++			scl-gpios = <&gpio 60 GPIO_ACTIVE_HIGH>;
++			sda-gpios = <&gpio 61 GPIO_ACTIVE_HIGH>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			touchscreen@22 {
++				compatible = "htc,desirec-melfas";
++				reg = <0x22>;
++				interrupts-extended = <&gpio 36 IRQ_TYPE_LEVEL_LOW>;
++				power-gpios = <&gpio 109 GPIO_ACTIVE_HIGH>;	/* TP_EN */
++				wake-gpios = <&gpio 80 GPIO_ACTIVE_HIGH>;
++			};
++		};
++
++		/* No camera: the sensor is a Samsung S5K3E2FX (0x10), not the Hero's Micron, and has no driver yet. */
++
++		/* Bluetooth TI BRF6350 on UART_DM1 (M14): mainline msm_serial (PIO) + serdev hci_ll; BT_SHUTDOWN
++		 * GPIO 101; 32 kHz from the always-on "rftx" vreg; BTS firmware ti-connectivity/TIInit_*.bts */
++		serial@a0200000 {
++			compatible = "qcom,msm-uartdm-v1.1", "qcom,msm-uartdm";
++			reg = <0xa0200000 0x1000>;
++			interrupts = <45 IRQ_TYPE_LEVEL_HIGH>;	/* INT_UART1DM_IRQ */
++			clocks = <&clocks 34>, <&clocks 15>;	/* uart1dm_clk, pbus_clk (iface) */
++			clock-names = "core", "iface";
++
++			bluetooth {
++				compatible = "ti,cc2560";
++				enable-gpios = <&gpio 101 GPIO_ACTIVE_HIGH>;
++				max-speed = <115200>;
++			};
++		};
++
++		/* Display (L7): MDP DMA2 -> MDDI -> S6D05A0 panel, full frames into the panel GRAM over the link
++		 * HBOOT leaves active (M7 7a/7b); mdp_clk 14, pmdh_clk 17 */
++		display@aa200000 {
++			compatible = "htc,desirec-mdp-mddi";
++			reg = <0xaa200000 0x10200>, <0xaa600000 0x100>;
++			reg-names = "mdp", "pmdh";
++			clocks = <&clocks 14>, <&clocks 17>;
++			clock-names = "mdp", "pmdh";
++			/* panel TE (vsync) output: paces DMA2 (LTS A4; vendor setup_vsync, 3.4 M9 9a) */
++			te-gpios = <&gpio 97 GPIO_ACTIVE_HIGH>;
++			/* MDDI_RST_N: panel reset, low = in reset */
++			reset-gpios = <&gpio 26 GPIO_ACTIVE_LOW>;
++		};
++
++		/* ADSP audio (LTS A1; 3.4 M12): AD5 window (control words, doorbell, DSP queues) and
++		 * INT_ADSP_A9_A11 (AMSS 6355). The modem owns the analog path: "Audio Route" picks an AMSS
++		 * SND device (vendor board-desirec.c snd_endpoints_list, stock `snd` tool ids, 12-0).
++		 * No "Headset No Mic" (id 8, `snd` tool only, not in the vendor list): on the Hero it
++		 * plays nothing, only switching clicks (A2 t7); "Headset" drives plain headphones.
++		 * Idle unless msm7k_audio.enable=1. */
++		audio@ac000000 {
++			compatible = "qcom,msm7x00a-adsp-audio";
++			reg = <0xac000000 0x00d00000>;
++			interrupts = <23 IRQ_TYPE_EDGE_RISING>;
++			qcom,snd-endpoint-names = "Handset", "Speaker", "Headset", "Bluetooth",
++						  "Headset+Speaker";
++			qcom,snd-endpoint-ids = <0 1 2 3 10>;
++			qcom,default-endpoint = <1>;	/* Speaker */
++		};
++
++		/* Adreno 130 (msm_hw3d) is left out: its EBI pool is at 0x1d800000 or 0x25800000 depending on the RAM
++		 * layout. Add it once the layout of a real phone is known. */
++
++		/* CSR timers: GPT at +0x00 (match IRQ 7), DGT at +0x10 (match IRQ 8 = Hero FIQ watchdog) */
++		timer@c0100000 {
++			compatible = "qcom,msm7x00-timer";
++			reg = <0xc0100000 0x100>;
++			interrupts = <7 IRQ_TYPE_EDGE_RISING>;
++			interrupt-parent = <&vic>;
++		};
++	};
++
++	cpus {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		cpu@0 {
++			device_type = "cpu";
++			compatible = "arm,arm1136jf-s";
++			reg = <0>;
++		};
++	};
++};
+diff --git a/arch/arm/configs/desirec_defconfig b/arch/arm/configs/desirec_defconfig
+new file mode 100644
+index 000000000..cee780d93
+--- /dev/null
++++ b/arch/arm/configs/desirec_defconfig
+@@ -0,0 +1,205 @@
++# CONFIG_LOCALVERSION_AUTO is not set
++CONFIG_KERNEL_XZ=y
++CONFIG_AUDIT=y
++CONFIG_CGROUPS=y
++CONFIG_MEMCG=y
++CONFIG_MEMCG_V1=y
++CONFIG_CGROUP_SCHED=y
++CONFIG_CGROUP_FREEZER=y
++CONFIG_NAMESPACES=y
++# CONFIG_UTS_NS is not set
++# CONFIG_TIME_NS is not set
++# CONFIG_PID_NS is not set
++CONFIG_BLK_DEV_INITRD=y
++# CONFIG_RD_LZMA is not set
++# CONFIG_RD_LZO is not set
++# CONFIG_RD_ZSTD is not set
++# CONFIG_INITRAMFS_PRESERVE_MTIME is not set
++CONFIG_CC_OPTIMIZE_FOR_SIZE=y
++CONFIG_SYSFS_SYSCALL=y
++CONFIG_EXPERT=y
++CONFIG_SGETMASK_SYSCALL=y
++# CONFIG_IO_URING is not set
++# CONFIG_KALLSYMS is not set
++CONFIG_ARCH_MULTI_V6=y
++# CONFIG_ARCH_MULTI_V7 is not set
++CONFIG_ARCH_MSM7X00=y
++# CONFIG_ARM_DMA_MEM_BUFFERABLE is not set
++CONFIG_ATAGS=y
++CONFIG_ARM_APPENDED_DTB=y
++CONFIG_ARM_APPENDED_DTB_MEM_START=y
++CONFIG_ARM_ATAG_DTB_COMPAT=y
++CONFIG_ARM_ATAG_DTB_COMPAT_IGNORE_MEM=y
++CONFIG_CPU_FREQ=y
++CONFIG_CPU_FREQ_STAT=y
++CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y
++CONFIG_CPU_FREQ_GOV_POWERSAVE=y
++CONFIG_CPU_FREQ_GOV_USERSPACE=y
++CONFIG_CPU_FREQ_GOV_CONSERVATIVE=y
++CONFIG_CPU_IDLE=y
++# CONFIG_SUSPEND is not set
++CONFIG_PM=y
++# CONFIG_STACKPROTECTOR is not set
++CONFIG_MODULES=y
++CONFIG_MODULE_UNLOAD=y
++# CONFIG_BLOCK_LEGACY_AUTOLOAD is not set
++# CONFIG_BLK_DEV_WRITE_MOUNTED is not set
++# CONFIG_MQ_IOSCHED_DEADLINE is not set
++# CONFIG_MQ_IOSCHED_KYBER is not set
++# CONFIG_IOSCHED_BFQ is not set
++# CONFIG_SLAB_MERGE_DEFAULT is not set
++# CONFIG_COMPAT_BRK is not set
++CONFIG_CMA=y
++CONFIG_LRU_GEN=y
++CONFIG_NET=y
++CONFIG_PACKET=y
++CONFIG_UNIX=y
++CONFIG_INET=y
++CONFIG_IP_ADVANCED_ROUTER=y
++CONFIG_IP_MULTIPLE_TABLES=y
++CONFIG_INET_DIAG=m
++CONFIG_IPV6_ROUTER_PREF=y
++CONFIG_IPV6_ROUTE_INFO=y
++CONFIG_IPV6_OPTIMISTIC_DAD=y
++CONFIG_IPV6_MULTIPLE_TABLES=y
++CONFIG_NETFILTER=y
++CONFIG_NF_CONNTRACK=m
++CONFIG_NETFILTER_XTABLES_LEGACY=y
++CONFIG_NETFILTER_XT_MARK=m
++CONFIG_NETFILTER_XT_CONNMARK=m
++CONFIG_NETFILTER_XT_TARGET_IDLETIMER=m
++CONFIG_NETFILTER_XT_TARGET_NFLOG=m
++CONFIG_NETFILTER_XT_TARGET_TCPMSS=m
++CONFIG_NETFILTER_XT_MATCH_COMMENT=m
++CONFIG_NETFILTER_XT_MATCH_CONNTRACK=m
++CONFIG_NETFILTER_XT_MATCH_HELPER=m
++CONFIG_NETFILTER_XT_MATCH_IPRANGE=m
++CONFIG_NETFILTER_XT_MATCH_LENGTH=m
++CONFIG_NETFILTER_XT_MATCH_LIMIT=m
++CONFIG_NETFILTER_XT_MATCH_MAC=m
++CONFIG_NETFILTER_XT_MATCH_MULTIPORT=m
++CONFIG_NETFILTER_XT_MATCH_OWNER=m
++CONFIG_NETFILTER_XT_MATCH_PKTTYPE=m
++CONFIG_NETFILTER_XT_MATCH_QUOTA=m
++CONFIG_NETFILTER_XT_MATCH_SOCKET=m
++CONFIG_NETFILTER_XT_MATCH_STATE=m
++CONFIG_NETFILTER_XT_MATCH_U32=m
++CONFIG_IP_NF_IPTABLES=m
++CONFIG_IP_NF_TARGET_REJECT=m
++CONFIG_IP_NF_NAT=m
++CONFIG_IP_NF_TARGET_MASQUERADE=m
++CONFIG_IP_NF_RAW=m
++CONFIG_IP6_NF_IPTABLES=m
++CONFIG_IP6_NF_TARGET_REJECT=m
++CONFIG_IP6_NF_RAW=m
++CONFIG_CFG80211=m
++CONFIG_CFG80211_WEXT=y
++CONFIG_MAC80211=m
++# CONFIG_ETHTOOL_NETLINK is not set
++CONFIG_DEVTMPFS=y
++CONFIG_DEVTMPFS_MOUNT=y
++CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT=0
++# CONFIG_STANDALONE is not set
++# CONFIG_PREVENT_FIRMWARE_BUILD is not set
++CONFIG_ZRAM=y
++CONFIG_ZRAM_BACKEND_LZ4=y
++CONFIG_ZRAM_BACKEND_LZO=y
++CONFIG_BLK_DEV_LOOP=y
++CONFIG_NETDEVICES=y
++# CONFIG_ETHERNET is not set
++CONFIG_WL1251=m
++CONFIG_WL1251_SDIO=m
++CONFIG_INPUT_EVDEV=y
++CONFIG_KEYBOARD_GPIO=y
++CONFIG_KEYBOARD_MATRIX=y
++# CONFIG_INPUT_MOUSE is not set
++CONFIG_INPUT_TOUCHSCREEN=y
++CONFIG_INPUT_MISC=y
++CONFIG_INPUT_BMA150=y
++CONFIG_INPUT_HERO_NAV=y
++# CONFIG_VT is not set
++# CONFIG_LEGACY_PTYS is not set
++# CONFIG_LEGACY_TIOCSTI is not set
++# CONFIG_LDISC_AUTOLOAD is not set
++CONFIG_SERIAL_MSM=y
++CONFIG_SERIAL_DEV_BUS=y
++# CONFIG_HW_RANDOM is not set
++# CONFIG_DEVMEM is not set
++# CONFIG_DEVPORT is not set
++CONFIG_I2C=y
++CONFIG_I2C_CHARDEV=y
++CONFIG_I2C_MSM7X00=y
++CONFIG_POWER_SUPPLY=y
++# CONFIG_HWMON is not set
++CONFIG_REGULATOR=y
++CONFIG_DRM=m
++CONFIG_DRM_FBDEV_EMULATION=y
++CONFIG_DRM_HERO_MDDI=m
++CONFIG_FB_DEVICE=y
++CONFIG_BACKLIGHT_CLASS_DEVICE=y
++CONFIG_SOUND=y
++CONFIG_SND=y
++# CONFIG_SND_VERBOSE_PROCFS is not set
++# CONFIG_SND_DRIVERS is not set
++CONFIG_SND_MSM7K=y
++# CONFIG_HID_SUPPORT is not set
++CONFIG_USB_CHIPIDEA=y
++CONFIG_USB_CHIPIDEA_HERO=y
++CONFIG_USB_CHIPIDEA_UDC=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_G_HERO_ADB=y
++CONFIG_MMC=y
++CONFIG_MMC_ARMMMCI=y
++CONFIG_NEW_LEDS=y
++CONFIG_LEDS_CLASS=y
++CONFIG_LEDS_HERO_MICROP=y
++CONFIG_LEDS_TRIGGERS=y
++CONFIG_LEDS_TRIGGER_TIMER=y
++CONFIG_LEDS_TRIGGER_HEARTBEAT=y
++CONFIG_RTC_CLASS=y
++CONFIG_DMADEVICES=y
++CONFIG_MSM7X00_DMOV=y
++# CONFIG_VIRTIO_MENU is not set
++# CONFIG_VHOST_MENU is not set
++CONFIG_IIO=y
++CONFIG_AK8973=y
++CONFIG_ANDROID_BINDER_IPC=y
++CONFIG_EXT4_FS=y
++CONFIG_EXT4_FS_SECURITY=y
++# CONFIG_DNOTIFY is not set
++CONFIG_FUSE_FS=m
++CONFIG_VFAT_FS=y
++CONFIG_FAT_DEFAULT_UTF8=y
++CONFIG_TMPFS=y
++CONFIG_TMPFS_XATTR=y
++# CONFIG_MISC_FILESYSTEMS is not set
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ISO8859_1=y
++CONFIG_NLS_UTF8=y
++CONFIG_SECURITY=y
++CONFIG_SECURITY_NETWORK=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_DEFAULT_SECURITY_DAC=y
++CONFIG_LSM="selinux"
++CONFIG_CRYPTO_CMAC=m
++CONFIG_DMA_CMA=y
++CONFIG_CMA_SIZE_MBYTES=24
++CONFIG_PRINTK_TIME=y
++# CONFIG_SYMBOLIC_ERRNAME is not set
++# CONFIG_DEBUG_BUGVERBOSE is not set
++# CONFIG_DEBUG_MISC is not set
++# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set
++CONFIG_MAGIC_SYSRQ=y
++# CONFIG_SLUB_DEBUG is not set
++CONFIG_PANIC_TIMEOUT=1
++CONFIG_SOFTLOCKUP_DETECTOR=y
++CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1
++CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=60
++CONFIG_BOOTPARAM_HUNG_TASK_PANIC=1
++CONFIG_STACKTRACE=y
++# CONFIG_FTRACE is not set
++# CONFIG_RUNTIME_TESTING_MENU is not set
++# CONFIG_MACH_HERO_DT is not set
++CONFIG_MACH_DESIREC_DT=y
++CONFIG_TOUCHSCREEN_DESIREC_MELFAS=y
++CONFIG_REGULATOR_FIXED_VOLTAGE=y
+diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
+new file mode 100644
+index 000000000..ed9d1c633
+--- /dev/null
++++ b/arch/arm/configs/desirec_test_defconfig
+@@ -0,0 +1,141 @@
++# CONFIG_LOCALVERSION_AUTO is not set
++CONFIG_KERNEL_XZ=y
++# CONFIG_UTS_NS is not set
++# CONFIG_TIME_NS is not set
++# CONFIG_PID_NS is not set
++CONFIG_BLK_DEV_INITRD=y
++# CONFIG_RD_LZMA is not set
++# CONFIG_RD_LZO is not set
++# CONFIG_RD_ZSTD is not set
++# CONFIG_INITRAMFS_PRESERVE_MTIME is not set
++CONFIG_CC_OPTIMIZE_FOR_SIZE=y
++CONFIG_SYSFS_SYSCALL=y
++CONFIG_EXPERT=y
++CONFIG_SGETMASK_SYSCALL=y
++# CONFIG_IO_URING is not set
++# CONFIG_KALLSYMS is not set
++CONFIG_ARCH_MULTI_V6=y
++# CONFIG_ARCH_MULTI_V7 is not set
++CONFIG_ARCH_MSM7X00=y
++# CONFIG_ARM_DMA_MEM_BUFFERABLE is not set
++CONFIG_ATAGS=y
++CONFIG_ARM_APPENDED_DTB=y
++CONFIG_ARM_APPENDED_DTB_MEM_START=y
++CONFIG_ARM_ATAG_DTB_COMPAT=y
++CONFIG_ARM_ATAG_DTB_COMPAT_IGNORE_MEM=y
++CONFIG_CPU_FREQ=y
++CONFIG_CPU_FREQ_STAT=y
++CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND=y
++CONFIG_CPU_IDLE=y
++# CONFIG_SUSPEND is not set
++CONFIG_PM=y
++# CONFIG_STACKPROTECTOR is not set
++# CONFIG_BLOCK_LEGACY_AUTOLOAD is not set
++# CONFIG_BLK_DEV_WRITE_MOUNTED is not set
++# CONFIG_MQ_IOSCHED_DEADLINE is not set
++# CONFIG_MQ_IOSCHED_KYBER is not set
++# CONFIG_IOSCHED_BFQ is not set
++# CONFIG_SLAB_MERGE_DEFAULT is not set
++# CONFIG_COMPAT_BRK is not set
++CONFIG_NET=y
++CONFIG_PACKET=y
++CONFIG_UNIX=y
++CONFIG_INET=y
++# CONFIG_ETHTOOL_NETLINK is not set
++CONFIG_DEVTMPFS=y
++CONFIG_DEVTMPFS_MOUNT=y
++CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT=0
++# CONFIG_STANDALONE is not set
++# CONFIG_PREVENT_FIRMWARE_BUILD is not set
++CONFIG_NETDEVICES=y
++# CONFIG_ETHERNET is not set
++CONFIG_INPUT_EVDEV=y
++CONFIG_KEYBOARD_GPIO=y
++CONFIG_KEYBOARD_MATRIX=y
++# CONFIG_INPUT_MOUSE is not set
++CONFIG_INPUT_TOUCHSCREEN=y
++CONFIG_INPUT_MISC=y
++CONFIG_INPUT_BMA150=y
++CONFIG_INPUT_HERO_NAV=y
++# CONFIG_VT is not set
++# CONFIG_LEGACY_PTYS is not set
++# CONFIG_LEGACY_TIOCSTI is not set
++# CONFIG_LDISC_AUTOLOAD is not set
++CONFIG_SERIAL_MSM=y
++CONFIG_SERIAL_DEV_BUS=y
++# CONFIG_HW_RANDOM is not set
++# CONFIG_DEVMEM is not set
++# CONFIG_DEVPORT is not set
++CONFIG_I2C=y
++CONFIG_I2C_CHARDEV=y
++CONFIG_I2C_MSM7X00=y
++CONFIG_POWER_SUPPLY=y
++# CONFIG_HWMON is not set
++CONFIG_REGULATOR=y
++CONFIG_FB_DEVICE=y
++CONFIG_BACKLIGHT_CLASS_DEVICE=y
++# CONFIG_HID_SUPPORT is not set
++CONFIG_USB_CHIPIDEA=y
++CONFIG_USB_CHIPIDEA_HERO=y
++CONFIG_USB_CHIPIDEA_UDC=y
++CONFIG_USB_GADGET=y
++CONFIG_MMC=y
++CONFIG_MMC_ARMMMCI=y
++CONFIG_NEW_LEDS=y
++CONFIG_LEDS_CLASS=y
++CONFIG_LEDS_HERO_MICROP=y
++CONFIG_LEDS_TRIGGERS=y
++CONFIG_LEDS_TRIGGER_HEARTBEAT=y
++CONFIG_RTC_CLASS=y
++CONFIG_DMADEVICES=y
++CONFIG_MSM7X00_DMOV=y
++# CONFIG_VIRTIO_MENU is not set
++# CONFIG_VHOST_MENU is not set
++CONFIG_EXT4_FS=y
++# CONFIG_DNOTIFY is not set
++CONFIG_VFAT_FS=y
++CONFIG_FAT_DEFAULT_UTF8=y
++CONFIG_TMPFS=y
++CONFIG_TMPFS_XATTR=y
++# CONFIG_MISC_FILESYSTEMS is not set
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ISO8859_1=y
++CONFIG_NLS_UTF8=y
++CONFIG_PRINTK_TIME=y
++# CONFIG_SYMBOLIC_ERRNAME is not set
++# CONFIG_DEBUG_BUGVERBOSE is not set
++# CONFIG_DEBUG_MISC is not set
++# CONFIG_SECTION_MISMATCH_WARN_ONLY is not set
++CONFIG_MAGIC_SYSRQ=y
++# CONFIG_SLUB_DEBUG is not set
++CONFIG_PANIC_TIMEOUT=1
++CONFIG_SOFTLOCKUP_DETECTOR=y
++CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1
++CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=60
++CONFIG_BOOTPARAM_HUNG_TASK_PANIC=1
++CONFIG_STACKTRACE=y
++# CONFIG_FTRACE is not set
++# CONFIG_RUNTIME_TESTING_MENU is not set
++# CONFIG_MACH_HERO_DT is not set
++CONFIG_MACH_DESIREC_DT=y
++CONFIG_TOUCHSCREEN_DESIREC_MELFAS=y
++CONFIG_REGULATOR_FIXED_VOLTAGE=y
++# CONFIG_MODULES is not set
++# CONFIG_IPV6 is not set
++CONFIG_CMA=y
++CONFIG_DMA_CMA=y
++CONFIG_CMA_SIZE_MBYTES=8
++CONFIG_VT_CONSOLE=y
++CONFIG_FRAMEBUFFER_CONSOLE=y
++CONFIG_FONTS=y
++CONFIG_FONT_6x10=y
++CONFIG_DRM=y
++CONFIG_DRM_FBDEV_EMULATION=y
++CONFIG_DRM_HERO_MDDI=y
++CONFIG_LOGO=y
++CONFIG_USB_G_SERIAL=y
++CONFIG_DEBUG_FS=y
++CONFIG_IKCONFIG=y
++CONFIG_IKCONFIG_PROC=y
++CONFIG_IIO=y
++CONFIG_LEDS_HERO_MICROP=y
+diff --git a/arch/arm/mach-msm7x00/Kconfig b/arch/arm/mach-msm7x00/Kconfig
+index 75ee74928..9ee31ad5a 100644
+--- a/arch/arm/mach-msm7x00/Kconfig
++++ b/arch/arm/mach-msm7x00/Kconfig
+@@ -23,6 +23,14 @@ config MACH_HERO_DT
+ 	  HTC Hero (MSM7200A): DT machine for the board, the restart chain
+ 	  (proc_comm RESET_CHIP, PS_HOLD, jump to the resident HBOOT).
+ 
++config MACH_DESIREC_DT
++	bool "HTC Droid Eris (desirec)"
++	depends on !MACH_HERO_DT
++	help
++	  HTC Droid Eris (Verizon, CDMA, MSM7600). Its RAM and boot tags are at
++	  0x11200000, not at the Hero's 0x19200000, and the crash recorder
++	  reads the tags before any device tree: one kernel serves one phone.
++
+ config HERO_CRUMB
+ 	bool "Hero boot breadcrumbs, restart chain and FIQ watchdog"
+ 	default y
+@@ -70,6 +78,7 @@ config ARCH_MSM7X00A
+ 
+ config MSM_AMSS_VERSION
+ 	int
++	default 4410 if MACH_DESIREC_DT
+ 	default 6355
+ 
+ config HERO_RPCROUTER
+diff --git a/arch/arm/mach-msm7x00/Makefile b/arch/arm/mach-msm7x00/Makefile
+index 666dd707a..e23a40d15 100644
+--- a/arch/arm/mach-msm7x00/Makefile
++++ b/arch/arm/mach-msm7x00/Makefile
+@@ -2,6 +2,7 @@
+ # SMEM/SMI are device memory: no unaligned C accesses there (GCC >= 4.7 emits them for ARMv6+)
+ ccflags-y += -mno-unaligned-access
+ obj-$(CONFIG_MACH_HERO_DT)	+= board-hero.o
++obj-$(CONFIG_MACH_DESIREC_DT)	+= board-desirec.o
+ obj-$(CONFIG_HERO_CRUMB)	+= hero_crumb.o
+ obj-$(CONFIG_HERO_DBGC)		+= hero_dbgc.o
+ obj-y				+= pcom.o clk-pcom.o gpio-msm7x00.o
+diff --git a/arch/arm/mach-msm7x00/acpuclock-hero.c b/arch/arm/mach-msm7x00/acpuclock-hero.c
+index 7a4492e59..119c4a038 100644
+--- a/arch/arm/mach-msm7x00/acpuclock-hero.c
++++ b/arch/arm/mach-msm7x00/acpuclock-hero.c
+@@ -482,7 +482,7 @@ static int __init hero_acpu_init(void)
+ 	u32 sel, div, pll2_l;
+ 	int rc;
+ 
+-	if (!of_machine_is_compatible("htc,hero") || !enable)
++	if ((!of_machine_is_compatible("htc,hero") && !of_machine_is_compatible("htc,desirec")) || !enable)
+ 		return 0;
+ 	rc = msm_proc_comm_wait_ready();
+ 	if (rc)
+diff --git a/arch/arm/mach-msm7x00/board-desirec.c b/arch/arm/mach-msm7x00/board-desirec.c
+new file mode 100644
+index 000000000..40a4da17c
+--- /dev/null
++++ b/arch/arm/mach-msm7x00/board-desirec.c
+@@ -0,0 +1,227 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HTC Droid Eris (desirec, PB00100, MSM7600): DT machine.
++ *
++ * The CDMA sister of the GSM Hero: same SoC family, Wi-Fi/Bluetooth chip, SD, I2C and display path, so it
++ * runs on the Hero port's drivers. What differs is here and in qcom/msm7600-desirec.dts:
++ *  - RAM starts at 0x11200000 (Hero: 0x19200000), and there are two layouts, see desirec_dt_fixup();
++ *  - panel rails, reset line, panel types and pixel format (exported panel type, hero_mddi.c);
++ *  - Melfas touch panel with the four Android keys on it; other trackball lines;
++ *  - no restart by jumping to physical 0: nobody has checked what the Eris HBOOT keeps there.
++ *
++ * Source: HTC/Conap 2.6.29 board-desirec*.c, devices_htc.c (github.com/Conap30/htc_kernel_desirec_cfs, the
++ *         kernel of the Gingerbread ROMs). NOT the 2.6.35 desirec tree, whose memory map is the Hero's.
++ */
++#include <linux/types.h>
++#include <linux/bma150.h>
++#include <linux/export.h>
++#include <linux/gpio.h>
++#include <linux/hero_crumb.h>
++#include <linux/i2c.h>
++#include <linux/init.h>
++#include <linux/input/hero_nav.h>
++#include <linux/irqchip.h>
++#include <linux/clocksource.h>
++#include <linux/clk-provider.h>
++#include <linux/memblock.h>
++#include <linux/moduleparam.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <linux/reboot.h>
++#include <linux/string.h>
++#include <asm/mach/arch.h>
++#include <asm/setup.h>
++#include "pcom.h"
++
++#define ATAG_HTC_PANEL		0x4d534d74	/* panel_type */
++#define ATAG_HTC_MONODIE	0x4d534d76	/* RAM layout */
++
++#define REASON_BOOTLOADER	0x77665500	/* vendor pm.c msm_reboot_call() */
++#define REASON_RECOVERY		0x77665502
++#define REASON_NORMAL		0x776655aa
++
++/* the DT memory node: 0x11200000-0x17ffffff, RAM in both layouts */
++#define RAM_MONO_BASE		0x18000000	/* one die: the rest follows directly */
++#define RAM_DUAL_BASE		0x20000000	/* two dies: the second one */
++#define RAM_EXTRA_SIZE		0x05800000	/* 88 MiB (the vendor's pmem pools above it are not used) */
++
++int desirec_panel_type = -1;
++EXPORT_SYMBOL_GPL(desirec_panel_type);
++static int desirec_mono_die = -1;
++static u32 desirec_rev = 0x80;	/* ATAG_REVISION; vendor system_rev: 0 XA, 1 XB, 2 and up XC... */
++
++static int __init desirec_atag(u32 id, u32 *val)
++{
++	const struct tag *t = __va(HC_ATAGS_PHYS), *end = __va(HC_ATAGS_PHYS + 0xf00);
++	unsigned int n = 0;
++
++	if (t->hdr.tag != ATAG_CORE)
++		return -ENOENT;
++	for (; t < end && t->hdr.size >= 2 && t->hdr.size < 0x400 && n++ < 64; t = tag_next(t))
++		if (t->hdr.tag == id && t->hdr.size >= 3) {
++			*val = t->u.revision.rev;
++			return 0;
++		}
++	return -ENOENT;
++}
++
++/*
++ * HTC built this phone with one 256 MiB die or two 128 MiB ones, and HBOOT says which in ATAG_MONODIE. The
++ * vendor kernel takes a missing tag as "two dies". Here a missing tag adds nothing: 110 MiB is enough to boot
++ * and report, and a wrong guess would put RAM where there is none.
++ * Runs before the DT memory node is read; the ATAG page is in the first section, mapped by head.S.
++ */
++static void __init desirec_dt_fixup(void)
++{
++	u32 v;
++
++	desirec_atag(ATAG_REVISION, &desirec_rev);
++	if (!desirec_atag(ATAG_HTC_PANEL, &v))
++		desirec_panel_type = v;
++	if (desirec_atag(ATAG_HTC_MONODIE, &v)) {
++		pr_warn("desirec: no RAM layout tag from HBOOT: using the common 110 MiB only\n");
++		return;
++	}
++	desirec_mono_die = !!v;
++	memblock_add(v ? RAM_MONO_BASE : RAM_DUAL_BASE, RAM_EXTRA_SIZE);
++}
++
++static void __init desirec_reserve(void)
++{
++	hero_crumb(HC_RESERVE);
++}
++
++static void __init desirec_map_io(void)
++{
++	hero_crumb_map_io();
++	hero_crumb(HC_MAP_IO);
++	if (IS_ENABLED(CONFIG_HERO_DBGC))
++		hero_dbgc_init();
++}
++
++static void __init desirec_init_early(void)
++{
++	hero_crumb(HC_INIT_EARLY);
++	pr_info("desirec: panel type %d, RAM layout %s, revision 0x%x\n", desirec_panel_type,
++		desirec_mono_die < 0 ? "unknown" : desirec_mono_die ? "one die" : "two dies", desirec_rev);
++}
++
++static void __init desirec_init_irq(void)
++{
++	hero_crumb(HC_B_INIT_IRQ);
++	irqchip_init();
++}
++
++static void __init desirec_init_time(void)
++{
++	hero_crumb(HC_B_TIMER);
++	of_clk_init(NULL);
++	timer_probe();
++}
++
++/* pin tables: vendor sdcard_on_gpio_table and desirec_bt_on_table, both identical to the Hero's */
++static const unsigned int sd_pins[] __initconst = {
++	PCOM_GPIO_CFG(62, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* CLK */
++	PCOM_GPIO_CFG(63, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_8MA),	/* CMD */
++	PCOM_GPIO_CFG(64, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_8MA),	/* DAT3 */
++	PCOM_GPIO_CFG(65, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_8MA),	/* DAT2 */
++	PCOM_GPIO_CFG(66, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT1 */
++	PCOM_GPIO_CFG(67, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT0 */
++};
++static const unsigned int bt_pins[] __initconst = {
++	PCOM_GPIO_CFG(43, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* RTS */
++	PCOM_GPIO_CFG(44, 2, PCOM_GPIO_INPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* CTS */
++	PCOM_GPIO_CFG(45, 2, PCOM_GPIO_INPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* RX */
++	PCOM_GPIO_CFG(46, 3, PCOM_GPIO_OUTPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* TX */
++	PCOM_GPIO_CFG(101, 0, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_DOWN, PCOM_GPIO_8MA),	/* WB_SHUT_DOWN_N */
++};
++
++static void __init desirec_pins(const unsigned int *cfg, unsigned int n)
++{
++	if (msm_proc_comm_wait_ready())
++		return;
++	while (n--)
++		msm_gpio_tlmm_config(*cfg++);
++}
++
++/* vendor: up 94, down 90, left 39, right 37, JOGBALL_EN 88 (boards after XA) */
++static struct hero_nav_platform_data desirec_nav_pdata = {
++	.gpio = { [HERO_NAV_UP] = 94, [HERO_NAV_DOWN] = 90, [HERO_NAV_LEFT] = 39, [HERO_NAV_RIGHT] = 37 },
++	.gpio_enable = 88,
++	.settle_ms = 20,
++};
++static struct bma150_platform_data desirec_bma150_pdata = {
++	.cfg = { .hg_dur = 150, .hg_thres = 160, .lg_dur = 150, .lg_thres = 20, .range = 0, .bandwidth = 1 },
++};
++struct ak8973_platform_data {	/* as in drivers/iio/magnetometer/ak8973.c */
++	int gpio_reset;
++};
++static struct ak8973_platform_data desirec_ak8973_pdata __maybe_unused = { .gpio_reset = 84 };
++static struct i2c_board_info desirec_i2c[] = {
++#if IS_ENABLED(CONFIG_LEDS_HERO_MICROP)
++	{ I2C_BOARD_INFO("hero-microp-leds", 0x66) },
++#endif
++#if IS_ENABLED(CONFIG_INPUT_BMA150)
++	{ I2C_BOARD_INFO("bma150", 0x38), .platform_data = &desirec_bma150_pdata },
++#endif
++#if IS_ENABLED(CONFIG_AK8973)
++	{ I2C_BOARD_INFO("ak8973", 0x1c), .platform_data = &desirec_ak8973_pdata },
++#endif
++};
++
++static void __init desirec_init_machine(void)
++{
++	hero_crumb(HC_INIT_MACHINE);
++	of_platform_default_populate(NULL, NULL, NULL);
++	if (IS_ENABLED(CONFIG_MMC_ARMMMCI))
++		desirec_pins(sd_pins, ARRAY_SIZE(sd_pins));
++	if (ARRAY_SIZE(desirec_i2c))
++		i2c_register_board_info(0, desirec_i2c, ARRAY_SIZE(desirec_i2c));
++	if (IS_ENABLED(CONFIG_INPUT_HERO_NAV))
++		platform_device_register_data(NULL, "hero-nav", -1, &desirec_nav_pdata, sizeof(desirec_nav_pdata));
++	if (IS_ENABLED(CONFIG_HERO_VIBRATOR))
++		platform_device_register_simple("hero-vibrator", -1, NULL, 0);
++	if (IS_ENABLED(CONFIG_BT_HCIUART_LL))
++		desirec_pins(bt_pins, ARRAY_SIZE(bt_pins));
++	if (IS_ENABLED(CONFIG_HERO_BATTERY))
++		platform_device_register_simple("htc_battery", -1, NULL, 0);
++}
++
++/*
++ * Bring-up default: everything that is not an explicit "bootloader" or "normal" ends in recovery, where adb
++ * runs and the log can be read without touching the phone. hero_reboot_normal=1 (release images): a plain
++ * restart starts the system again. A panic always goes to recovery (hero_crumb's own default reason here).
++ */
++static bool hero_reboot_normal;
++core_param(hero_reboot_normal, hero_reboot_normal, bool, 0644);
++
++static void desirec_restart(enum reboot_mode mode, const char *cmd)
++{
++	u32 reason = REASON_RECOVERY;
++
++	if (system_state == SYSTEM_RESTART) {
++		if (cmd && !strcmp(cmd, "bootloader"))
++			reason = REASON_BOOTLOADER;
++		else if (cmd && !strcmp(cmd, "normal"))
++			reason = REASON_NORMAL;
++		else if (hero_reboot_normal && (!cmd || !*cmd))
++			reason = REASON_NORMAL;
++	}
++	hero_crumb_arg(HC_RESTART, (unsigned char)mode);
++	hero_crumb_set_reason(reason);
++	hero_crumb_jump0();
++}
++
++static const char *const desirec_dt_compat[] __initconst = { "htc,desirec", NULL };
++
++DT_MACHINE_START(DESIREC_DT, "HTC Droid Eris (desirec)")
++	.dt_compat	= desirec_dt_compat,
++	.dt_fixup	= desirec_dt_fixup,
++	.reserve	= desirec_reserve,
++	.map_io		= desirec_map_io,
++	.init_early	= desirec_init_early,
++	.init_irq	= desirec_init_irq,
++	.init_time	= desirec_init_time,
++	.init_machine	= desirec_init_machine,
++	.restart	= desirec_restart,
++MACHINE_END
+diff --git a/arch/arm/mach-msm7x00/hero_crumb.c b/arch/arm/mach-msm7x00/hero_crumb.c
+index 4092e0115..e98674c51 100644
+--- a/arch/arm/mach-msm7x00/hero_crumb.c
++++ b/arch/arm/mach-msm7x00/hero_crumb.c
+@@ -81,7 +81,7 @@ static int hc_state;
+ static volatile struct hc_slot *hc_slot;
+ static unsigned int hc_slot_idx, hc_nrec, hc_seq;
+ static unsigned int hc_fail_stage, hc_fail_type;
+-static unsigned int hc_reason = 0x77665500;	/* "bootloader" */
++static unsigned int hc_reason = HC_REASON_DEFAULT;
+ static char hc_tag[16];
+ static unsigned int hc_rst_mask = 3;
+ static unsigned int hc_sub = ~0u;
+@@ -573,6 +573,9 @@ void hero_crumb_jump0(void)
+ 			hc_rst_ps_hold();
+ 	}
+ jump:
++	/* Eris: what HBOOT keeps at physical 0 is unknown, so never jump there. Wait for the battery pull. */
++	while (IS_ENABLED(CONFIG_MACH_DESIREC_DT))
++		barrier();
+ 	if (idmap_pgd) {
+ 		hero_crumb_arg(HC_RESTART, 0x100);
+ 		soft_restart(0);
+diff --git a/arch/arm/mach-msm7x00/hero_dbgc.c b/arch/arm/mach-msm7x00/hero_dbgc.c
+index b1375acbc..ed4d674fc 100644
+--- a/arch/arm/mach-msm7x00/hero_dbgc.c
++++ b/arch/arm/mach-msm7x00/hero_dbgc.c
+@@ -16,7 +16,16 @@
+ #include <linux/spinlock.h>
+ #include <linux/hero_crumb.h>
+ 
++#ifdef CONFIG_MACH_DESIREC_DT
++/*
++ * Eris: the reader is the recovery's own 2.6.29 kernel (/proc/last_kmsg). It has error correction on, keeps
++ * the last 16400 bytes for parity, and throws the whole log away if "size" is above 114660. Our log has no
++ * parity: it adds a note about unrecoverable blocks at the end and shows the text all the same.
++ */
++#define DBGC_CAP	114432
++#else
+ #define DBGC_CAP	(HC_DBGC_SIZE - 12)
++#endif
+ 
+ static u32 dbgc_start, dbgc_size;
+ static DEFINE_RAW_SPINLOCK(dbgc_lock);
+diff --git a/include/linux/hero_crumb.h b/include/linux/hero_crumb.h
+index 5f01a7747..b7b53d73a 100644
+--- a/include/linux/hero_crumb.h
++++ b/include/linux/hero_crumb.h
+@@ -172,7 +172,13 @@ enum hero_crumb_timeout {
+ #define HC_PHYS_GPIO2	0xa9300000UL
+ #define HC_PHYS_VIC	0xc0000000UL
+ #define HC_PHYS_CSR	0xc0100000UL
++#ifdef CONFIG_MACH_DESIREC_DT
++#define HC_ATAGS_PHYS	0x11200100UL	/* Droid Eris boot.img tags_addr */
++#define HC_REASON_DEFAULT	0x77665502	/* recovery: adb runs there, and the log is readable */
++#else
+ #define HC_ATAGS_PHYS	0x19200100UL	/* boot.img tags_addr (pack_bootimg.py) */
++#define HC_REASON_DEFAULT	0x77665500	/* "bootloader" */
++#endif
+ #define HC_DBGC_PHYS	0x007a0000UL	/* old-style ram_console: {u32 "DBGC", start, size, data[]} */
+ #define HC_DBGC_SIZE	0x20000UL
+ #define HC_DBGC_VIRT	(HC_IO_SMI + (HC_DBGC_PHYS & 0xfffff))
+-- 
+2.43.0
+

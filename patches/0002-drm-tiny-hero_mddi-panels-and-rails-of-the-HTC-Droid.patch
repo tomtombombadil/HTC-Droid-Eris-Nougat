@@ -1,0 +1,332 @@
+From bbbdd34733a35502b527977ae3f8d5d2b98d0e32 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:37:07 -0500
+Subject: [PATCH 2/4] drm/tiny: hero_mddi: panels and rails of the HTC Droid
+ Eris
+
+---
+ drivers/gpu/drm/tiny/hero_mddi.c | 202 +++++++++++++++++++++++++++++--
+ 1 file changed, 191 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/tiny/hero_mddi.c b/drivers/gpu/drm/tiny/hero_mddi.c
+index f39fdf815..b7ea61c9d 100644
+--- a/drivers/gpu/drm/tiny/hero_mddi.c
++++ b/drivers/gpu/drm/tiny/hero_mddi.c
+@@ -56,6 +56,12 @@
+  *   rfrx2 and gp4 off, MDDI host RESET, PMDH clock off); CRTC on runs the vendor resume (power on, PMDH clock,
+  *   mddi_init_registers with HBOOT's own values, LINK_ACTIVE, SEND_RTD) before the EID init. While cut, no
+  *   PMDH register is touched. 0 = sleep only (stages 2-4). Counters: .../panel_power.
++ * Droid Eris (DT "htc,desirec-mdp-mddi"): the same controller family (S6D05A0) on the same path, but
++ *   RGB565 on the link and in the panel (COLMOD 0x55, vendor MSM_MDP_OUT_IF_FMT_RGB565), panel rails synt
++ *   (2V6) + gp5 (2V85), reset on GPIO 26, and other init values per panel type. The type comes from HBOOT's
++ *   panel tag (board-desirec.c). With an unknown type nothing is ever sent that could upset the panel:
++ *   no init, no sleep, no power cut; frames and backlight only. hero_mddi.reinit=1 runs the vendor init
++ *   once at probe, for the case that HBOOT's own setup does not match (wrong colours, garbage).
+  * hero_mddi.vsync=0 = the unpaced, synchronous stage-2 behaviour (no vblank).
+  * Counters: /sys/devices/platform/soc/aa200000.display/vsync.
+  */
+@@ -120,6 +126,9 @@
+ /* PACK_TIGHT | RGB order | MDDI out | primary | dither | RGB565 in | RGB666 out: the 2.6.35 value (M7 7a) */
+ #define HERO_DMA2_CFG		0x0032616a
+ #define HERO_DMA2_PKT		((0x5666 << 16) | 0xc3)	/* MDDI video packet, RGB666 */
++/* the same with RGB565 out (DSTC G 6, B 5, R 5 bits): vendor mdp.c for the Eris */
++#define DESIREC_DMA2_CFG	0x00326156
++#define DESIREC_DMA2_PKT	((0x5565 << 16) | 0xc3)
+ /* MDDI host (PMDH) */
+ #define MDDI_PRI_PTR		0x08
+ #define MDDI_INT		0x18	/* latched, write 1 to clear */
+@@ -165,6 +174,11 @@
+ #define PCOM_VREG_PULLDOWN_CMD	44
+ #define PM_VREG_PDOWN_AUX_ID	7	/* = GP4 */
+ #define PM_VREG_PDOWN_RFRX2_ID	13
++/* Eris (vendor board-desirec-panel.c desirec_mddi_eid_power) */
++#define VREG_ID_SYNT		14	/* 2V6 */
++#define VREG_ID_GP5		22	/* 2V85 */
++#define PM_VREG_PDOWN_SYNT_ID	14
++#define PM_VREG_PDOWN_GP5_ID	21	/* not the regulator id: the pull-down list has no "boost" */
+ 
+ /* S6D05A0 commands (vendor mddi_client_eid.h) */
+ #define SLPIN		0x10
+@@ -209,7 +223,34 @@ struct hero_mddi_ll {
+ #define HERO_VALS_OFF	0x100		/* parameter words, after the entry in the same coherent page */
+ #define HERO_VALS_MAX	64
+ 
++/* vendor mddi_client_eid.c panel ids, as HBOOT's tag gives them */
++enum { PANEL_HEROC_EID_BOTTOM = 4, PANEL_HEROC_TPO = 6, PANEL_EIDII = 11 };
++
++struct hero_board {
++	u32 dma_cfg, dma_pkt;
++	unsigned int vreg_a, pd_a, vreg_b, pd_b;	/* 2V6, then 2V85 */
++	bool desirec;
++};
++static const struct hero_board board_hero = {
++	.dma_cfg = HERO_DMA2_CFG, .dma_pkt = HERO_DMA2_PKT,
++	.vreg_a = VREG_ID_GP4, .pd_a = PM_VREG_PDOWN_AUX_ID,
++	.vreg_b = VREG_ID_RFRX2, .pd_b = PM_VREG_PDOWN_RFRX2_ID,
++};
++static const struct hero_board board_desirec = {
++	.dma_cfg = DESIREC_DMA2_CFG, .dma_pkt = DESIREC_DMA2_PKT,
++	.vreg_a = VREG_ID_SYNT, .pd_a = PM_VREG_PDOWN_SYNT_ID,
++	.vreg_b = VREG_ID_GP5, .pd_b = PM_VREG_PDOWN_GP5_ID,
++	.desirec = true,
++};
++#if IS_ENABLED(CONFIG_MACH_DESIREC_DT)
++extern int desirec_panel_type;
++#else
++#define desirec_panel_type -1
++#endif
++
+ struct hero_mddi {
++	const struct hero_board *board;
++	int panel;			/* Eris: PANEL_*, -1 unknown */
+ 	struct drm_device drm;
+ 	struct drm_simple_display_pipe pipe;
+ 	struct drm_connector connector;
+@@ -279,6 +320,10 @@ module_param(panel_power_off, int, 0644);
+ MODULE_PARM_DESC(panel_power_off, "1 = CRTC off also cuts the panel's power after the sleep (vendor hero_mddi_eid_power off, "
+ 		 "MDDI host reset, PMDH clock off; CRTC on restores it), 0 = sleep only (stage 2-4)");
+ 
++static bool reinit;
++module_param(reinit, bool, 0444);
++MODULE_PARM_DESC(reinit, "1 = run the vendor panel init once at probe instead of keeping HBOOT's setup");
++
+ static void hero_clocks_set(struct hero_mddi *h, bool off);
+ 
+ /* hero_mddi.cut_clocks: applies at once while the panel is cut (A-B-A power steps, tools/lts/pwr-steps.sh) */
+@@ -345,14 +390,131 @@ static int hero_mddi_write(struct hero_mddi *h, u32 reg, const u8 *val, unsigned
+ /* vendor eid_pwrctl(), PANEL_EID_24pin branch */
+ static void hero_pwrctl(struct hero_mddi *h, u8 prm2, u8 prm5)
+ {
+-	u8 prm[12] = { 0, prm2, 0x2a, 0, prm5, 0x33, 0x29, 0x29 };
++	u8 v = h->panel == PANEL_HEROC_TPO ? 0x75 : h->panel == PANEL_EIDII ? 0x3c : 0x29;
++	u8 prm[12] = { 0, prm2, 0x2a, 0, prm5, 0x33, v, v };
+ 
+ 	hero_mddi_write(h, PWRCTL, prm, sizeof(prm));
+ }
+ 
++static void hero_pwr_ramp(struct hero_mddi *h)
++{
++	hero_pwrctl(h, 0x03, 0x00);
++	msleep(20);
++	hero_pwrctl(h, 0x07, 0x00);
++	msleep(20);
++	hero_pwrctl(h, 0x0f, 0x02);
++	msleep(20);
++	hero_pwrctl(h, 0x1f, 0x02);
++	msleep(20);
++	hero_pwrctl(h, 0x3f, 0x08);
++	msleep(30);
++	hero_pwrctl(h, 0x7f, 0x08);
++	msleep(40);
++}
++
++/*
++ * Eris panels: vendor eid_client_init() for PANEL_HEROC_TPO and PANEL_HEROC_EID_BOTTOM (2.6.29), and
++ * eidII_init_cmd_table (2.6.35, non-Hero branch) for PANEL_EIDII. Command bytes and delays unchanged.
++ */
++static void desirec_panel_init(struct hero_mddi *h)
++{
++	hero_pwrctl(h, 0x00, 0x00);
++	EID(h, SLPOUT, 0x00, 0x00, 0x00, 0x00);
++	msleep(20);
++	EID(h, DISCTL, 0x16, 0x16, 0x0f, 0x11, 0x11, 0x11, 0x11, 0x10, 0x00, 0x16, 0x16, 0x00);
++	hero_pwrctl(h, 0x01, 0x00);
++	switch (h->panel) {
++	case PANEL_HEROC_TPO:
++		EID(h, VCMCTL, 0x60, 0x60, 0x7f, 0x7f, 0x77, 0x00, 0x00, 0x00);
++		EID(h, SRCCTL, 0x12, 0x00, 0x06, 0x01, 0x01, 0x1d, 0x00, 0x00);
++		EID(h, GATECTL, 0x11, 0x3b, 0x00, 0x00);
++		break;
++	case PANEL_EIDII:
++		EID(h, VCMCTL, 0x1e, 0x1e, 0x26, 0x26, 0x00, 0x00, 0x00, 0x00);
++		EID(h, SRCCTL, 0x12, 0x00, 0x0a, 0x01, 0x01, 0x1d, 0x00, 0x00);
++		EID(h, GATECTL, 0x44, 0x3b, 0x00, 0x00);
++		break;
++	default:
++		EID(h, VCMCTL, 0x1b, 0x1b, 0x18, 0x18, 0x00, 0x00, 0x00, 0x00);
++		EID(h, SRCCTL, 0x12, 0x00, 0x0a, 0x01, 0x01, 0x1d, 0x00, 0x00);
++		EID(h, GATECTL, 0x44, 0x3b, 0x00, 0x00);
++		break;
++	}
++	msleep(20);
++	hero_pwr_ramp(h);
++	EID(h, TEON, 0x00, 0x00, 0x00, 0x00);
++	EID(h, MADCTL, 0x48, 0x00, 0x00, 0x00);
++	EID(h, COLMOD, 0x55, 0x00, 0x00, 0x00);
++	switch (h->panel) {
++	case PANEL_HEROC_TPO:
++		EID(h, GAMCTL1, 0x80, 0x0d, 0x00, 0x01, 0x0b, 0x13, 0x17, 0x1e, 0x26, 0x16, 0x12, 0x27,
++		    0x0c, 0x22, 0x22, 0x00);
++		EID(h, GAMCTL2, 0x8d, 0x00, 0x00, 0x00, 0x09, 0x0b, 0x11, 0x17, 0x12, 0x0e, 0x12, 0x24,
++		    0x0b, 0x22, 0x22, 0x00);
++		EID(h, 0xf9, 0x9a, 0x0d, 0x00, 0x0c, 0x14, 0x28, 0x2d, 0x33, 0x0c, 0x08, 0x0f, 0x1d,
++		    0x0b, 0x22, 0x22, 0x00);
++		EID(h, 0xfa, 0x8d, 0x1a, 0x00, 0x08, 0x0f, 0x21, 0x29, 0x2d, 0x06, 0x05, 0x12, 0x1e,
++		    0x08, 0x22, 0x22, 0x00);
++		EID(h, 0xfb, 0x9c, 0x0d, 0x00, 0x0e, 0x14, 0x2b, 0x2e, 0x31, 0x0c, 0x09, 0x12, 0x20,
++		    0x0a, 0x22, 0x22, 0x00);
++		EID(h, 0xfc, 0x8d, 0x1c, 0x00, 0x03, 0x0a, 0x24, 0x28, 0x2b, 0x06, 0x04, 0x10, 0x1d,
++		    0x0b, 0x22, 0x22, 0x00);
++		break;
++	case PANEL_EIDII:
++		EID(h, GAMCTL1, 0x00, 0x00, 0x00, 0x06, 0x27, 0x2c, 0x2a, 0x2a, 0x13, 0x13, 0x17, 0x19,
++		    0x00, 0x11, 0x84, 0x00);
++		EID(h, GAMCTL2, 0x00, 0x00, 0x00, 0x06, 0x27, 0x2c, 0x2a, 0x2a, 0x13, 0x13, 0x17, 0x19,
++		    0x00, 0x11, 0x84, 0x00);
++		EID(h, 0xf9, 0x12, 0x00, 0x00, 0x19, 0x2b, 0x36, 0x36, 0x37, 0x06, 0x06, 0x08, 0x0f,
++		    0x00, 0x11, 0x24, 0x00);
++		EID(h, 0xfa, 0x00, 0x12, 0x00, 0x19, 0x2b, 0x36, 0x36, 0x37, 0x06, 0x06, 0x08, 0x0f,
++		    0x00, 0x11, 0x24, 0x00);
++		EID(h, 0xfb, 0x9c, 0x00, 0x00, 0x00, 0x10, 0x2b, 0x30, 0x35, 0x04, 0x02, 0x02, 0x11,
++		    0x00, 0x11, 0x11, 0x00);
++		EID(h, 0xfc, 0x00, 0x9c, 0x00, 0x00, 0x10, 0x2b, 0x30, 0x35, 0x04, 0x02, 0x02, 0x11,
++		    0x00, 0x11, 0x11, 0x00);
++		break;
++	default:
++		EID(h, GAMCTL1, 0x14, 0x00, 0x00, 0x1d, 0x25, 0x32, 0x34, 0x36, 0x06, 0x03, 0x08, 0x16,
++		    0x00, 0x41, 0x81, 0x00);
++		EID(h, GAMCTL2, 0x00, 0x14, 0x00, 0x1d, 0x25, 0x32, 0x34, 0x36, 0x06, 0x03, 0x08, 0x16,
++		    0x00, 0x41, 0x81, 0x00);
++		EID(h, 0xf9, 0x00, 0x00, 0x00, 0x1d, 0x25, 0x2b, 0x2a, 0x2b, 0x13, 0x11, 0x11, 0x11,
++		    0x00, 0x12, 0x44, 0x00);
++		EID(h, 0xfa, 0x00, 0x00, 0x00, 0x1d, 0x25, 0x2b, 0x2a, 0x2b, 0x13, 0x11, 0x11, 0x11,
++		    0x00, 0x12, 0x44, 0x00);
++		EID(h, 0xfb, 0x14, 0x00, 0x00, 0x28, 0x34, 0x3a, 0x3a, 0x3c, 0x00, 0x00, 0x00, 0x04,
++		    0x00, 0x11, 0x11, 0x00);
++		EID(h, 0xfc, 0x00, 0x14, 0x00, 0x28, 0x34, 0x3a, 0x3a, 0x3c, 0x00, 0x00, 0x00, 0x04,
++		    0x00, 0x11, 0x11, 0x00);
++		break;
++	}
++	EID(h, BCMODE, 0x02, 0x00, 0x00, 0x00);
++	EID(h, WRCABC, 0x00, 0x00, 0x00, 0x00);
++	EID(h, CASET, 0x00, 0x00, 0x01, 0x3f);
++	EID(h, PASET, 0x00, 0x00, 0x01, 0xdf);
++	EID(h, DCON, 0x06, 0x00, 0x00, 0x00);
++	EID(h, RAMWR, 0x00, 0x00, 0x00, 0x00);
++	msleep(h->panel == PANEL_EIDII ? 45 : 100);
++	EID(h, DCON, 0x07, 0x00, 0x00, 0x00);
++}
++
++/* false: an Eris panel this driver has no vendor sequence for */
++static bool hero_panel_known(struct hero_mddi *h)
++{
++	return !h->board->desirec || h->panel == PANEL_HEROC_EID_BOTTOM || h->panel == PANEL_HEROC_TPO ||
++	       h->panel == PANEL_EIDII;
++}
++
+ /* vendor eid_client_init(), PANEL_EID_24pin path: command bytes and delays unchanged */
+ static void hero_panel_init(struct hero_mddi *h)
+ {
++	if (!hero_panel_known(h))
++		return;
++	if (h->board->desirec) {
++		desirec_panel_init(h);
++		return;
++	}
+ 	hero_pwrctl(h, 0x00, 0x00);
+ 	EID(h, SLPOUT, 0x00, 0x00, 0x00, 0x00);
+ 	msleep(20);
+@@ -403,13 +565,20 @@ static void hero_panel_init(struct hero_mddi *h)
+  * before a power cut (C8), the vendor tail exactly: SLPIN, MDDICTL 02, 210 ms */
+ static void hero_panel_sleep(struct hero_mddi *h, bool cut)
+ {
++	if (!hero_panel_known(h))
++		return;
+ 	EID(h, DCON, 0x06, 0x00, 0x00, 0x00);
+ 	msleep(45);
+-	EID(h, DCON, 0x00, 0x00, 0x00, 0x00);
++	if (h->panel == PANEL_HEROC_TPO)
++		EID(h, DCON, 0x07, 0x00, 0x00, 0x00);
++	else
++		EID(h, DCON, 0x00, 0x00, 0x00, 0x00);
+ 	msleep(30);
+ 	hero_pwrctl(h, 0x00, 0x00);
+ 	EID(h, SLPIN, 0x00, 0x00, 0x00, 0x00);
+-	if (cut) {
++	if (h->board->desirec) {	/* vendor: no MDDICTL 02 for the Eris panels */
++		msleep(210);
++	} else if (cut) {
+ 		EID(h, MDDICTL, 0x02, 0x00, 0x00, 0x00);
+ 		msleep(210);
+ 	} else {
+@@ -443,9 +612,9 @@ static void hero_vreg(struct hero_mddi *h, unsigned int vreg, unsigned int pdown
+ static void hero_eid_power(struct hero_mddi *h, int on)
+ {
+ 	if (on) {
+-		hero_vreg(h, VREG_ID_GP4, PM_VREG_PDOWN_AUX_ID, 1);
++		hero_vreg(h, h->board->vreg_a, h->board->pd_a, 1);
+ 		mdelay(1);
+-		hero_vreg(h, VREG_ID_RFRX2, PM_VREG_PDOWN_RFRX2_ID, 1);
++		hero_vreg(h, h->board->vreg_b, h->board->pd_b, 1);
+ 		mdelay(2);
+ 		gpiod_set_value(h->rst, 0);	/* active low: deasserted = high */
+ 		mdelay(15);
+@@ -453,9 +622,9 @@ static void hero_eid_power(struct hero_mddi *h, int on)
+ 		mdelay(5);
+ 		gpiod_set_value(h->rst, 1);	/* low: panel in reset */
+ 		mdelay(3);
+-		hero_vreg(h, VREG_ID_RFRX2, PM_VREG_PDOWN_RFRX2_ID, 0);
++		hero_vreg(h, h->board->vreg_b, h->board->pd_b, 0);
+ 		mdelay(1);
+-		hero_vreg(h, VREG_ID_GP4, PM_VREG_PDOWN_AUX_ID, 0);
++		hero_vreg(h, h->board->vreg_a, h->board->pd_a, 0);
+ 	}
+ }
+ 
+@@ -624,8 +793,8 @@ static void hero_dma_program(struct hero_mddi *h, dma_addr_t addr, u32 pitch)
+ 	writel(pitch, h->mdp + MDP_DMA2_STRIDE);
+ 	writel(0, h->mdp + MDP_DMA2_XY);
+ 	writel(0, h->mdp + MDP_DMA2_LD);
+-	writel(HERO_DMA2_PKT, h->mdp + MDP_DMA2_PKT);
+-	writel(HERO_DMA2_CFG, h->mdp + MDP_DMA2_CFG);
++	writel(h->board->dma_pkt, h->mdp + MDP_DMA2_PKT);
++	writel(h->board->dma_cfg, h->mdp + MDP_DMA2_CFG);
+ 	writel(DL0_DMA2_TERM_DONE, h->mdp + MDP_INTR_CLEAR);
+ 	wmb();		/* framebuffer writes (write-combined) and the setup before the start */
+ }
+@@ -975,7 +1144,7 @@ static void hero_sleep_work(struct work_struct *w)
+ 		h->sleep_pending = false;
+ 		w0 = h->writes;
+ 		t0 = h->wr_timeouts;
+-		bool cut = panel_power_off && h->power_ok;
++		bool cut = panel_power_off && h->power_ok && hero_panel_known(h);
+ 
+ 		hero_push_hold(h);
+ 		hero_set_brightness(h, 0, 0);
+@@ -1433,6 +1602,14 @@ static int hero_mddi_probe(struct platform_device *pdev)
+ 	if (IS_ERR(h))
+ 		return PTR_ERR(h);
+ 	drm = &h->drm;
++	h->board = of_device_get_match_data(dev);
++	if (!h->board)
++		return -EINVAL;
++	h->panel = h->board->desirec ? desirec_panel_type : -1;
++	if (h->board->desirec)
++		drm_info(drm, "Droid Eris panel type %d (%s)\n", h->panel, h->panel == PANEL_HEROC_TPO ? "TPO" :
++			 h->panel == PANEL_HEROC_EID_BOTTOM ? "EID" : h->panel == PANEL_EIDII ? "EID II" :
++			 "unknown: frames and backlight only");
+ 	h->mdp = devm_platform_ioremap_resource_byname(pdev, "mdp");
+ 	if (IS_ERR(h->mdp))
+ 		return PTR_ERR(h->mdp);
+@@ -1464,6 +1641,8 @@ static int hero_mddi_probe(struct platform_device *pdev)
+ 	INIT_DELAYED_WORK(&h->sleep_work, hero_sleep_work);
+ 	hrtimer_setup(&h->fallback, hero_fallback, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	h->panel_on = true;		/* HBOOT left it initialised and lit (M7 7a) */
++	if (reinit)
++		hero_panel_init(h);
+ 	hero_te_setup(h, dev);
+ 	{
+ 		struct backlight_properties props = {
+@@ -1555,7 +1734,8 @@ static void hero_mddi_shutdown(struct platform_device *pdev)
+ }
+ 
+ static const struct of_device_id hero_mddi_of_match[] = {
+-	{ .compatible = "htc,hero-mdp-mddi" },
++	{ .compatible = "htc,hero-mdp-mddi", .data = &board_hero },
++	{ .compatible = "htc,desirec-mdp-mddi", .data = &board_desirec },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, hero_mddi_of_match);
+-- 
+2.43.0
+

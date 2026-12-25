@@ -1,0 +1,8 @@
+# from the phone: may hold HTC's files or personal data
+/phone-backup/
+/logs/
+Eris-Report*.txt
+# build results: download them from the Actions run
+/out/
+*.img
+*.zip
