@@ -15,9 +15,19 @@ echo "== touch decode against HTC's arithmetic"
 gcc -O2 -Wall -I "$K/drivers/input/touchscreen" -o "$W/melfas-test" "$ROOT/tests/melfas-decode/test.c"
 "$W/melfas-test"
 
+# every option asked for in a defconfig must be in the result (a dropped one once left the screen without text)
+cfgcheck() {
+	local l k bad=0
+	while read -r l; do case "$l" in
+		CONFIG_*) grep -qxF -- "$l" "$2" || { echo "option dropped: $l"; bad=1; } ;;
+		"# CONFIG_"*" is not set") k=${l#\# }; k=${k%% *}; ! grep -q "^$k=" "$2" || { echo "option still on: $k"; bad=1; } ;;
+	esac; done < "$1"
+	return $bad
+}
+CFG=$K/arch/arm/configs
 mk() { local o=$1; shift; make -s -C "$K" O="$W/$o" ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- "$@"; }
-echo "== test kernel";    mk test desirec_test_defconfig; mk test $J zImage dtbs
-echo "== release kernel"; mk rel desirec_defconfig; mk rel $J zImage dtbs modules
+echo "== test kernel";    mk test desirec_test_defconfig; cfgcheck "$CFG/desirec_test_defconfig" "$W/test/.config"; mk test $J zImage dtbs
+echo "== release kernel"; mk rel desirec_defconfig; cfgcheck "$CFG/desirec_defconfig" "$W/rel/.config"; mk rel $J zImage dtbs modules
 mk rel INSTALL_MOD_PATH="$W/modroot" INSTALL_MOD_STRIP=1 modules_install
 find "$W/modroot" -name '*.ko' -exec cp {} "$OUT/modules/" \;
 

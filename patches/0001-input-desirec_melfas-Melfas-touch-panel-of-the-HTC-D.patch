@@ -1,15 +1,15 @@
-From e2f60e84220e8000cf299ac4ffd67d3e00173494 Mon Sep 17 00:00:00 2001
+From d04a73ba680bb0fbfe144edeac4ba67fa98208ad Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:37:07 -0500
+Date: Fri, 25 Dec 2026 14:12:22 -0500
 Subject: [PATCH 1/4] input: desirec_melfas: Melfas touch panel of the HTC
  Droid Eris
 
 ---
  drivers/input/touchscreen/Kconfig             |   7 +
  drivers/input/touchscreen/Makefile            |   1 +
- drivers/input/touchscreen/desirec_melfas.c    | 404 ++++++++++++++++++
- .../input/touchscreen/desirec_melfas_decode.h |  72 ++++
- 4 files changed, 484 insertions(+)
+ drivers/input/touchscreen/desirec_melfas.c    | 421 ++++++++++++++++++
+ .../input/touchscreen/desirec_melfas_decode.h |  72 +++
+ 4 files changed, 501 insertions(+)
  create mode 100644 drivers/input/touchscreen/desirec_melfas.c
  create mode 100644 drivers/input/touchscreen/desirec_melfas_decode.h
 
@@ -42,10 +42,10 @@ index 3e3090dc3..c1df5571f 100644
 +obj-$(CONFIG_TOUCHSCREEN_DESIREC_MELFAS)	+= desirec_melfas.o
 diff --git a/drivers/input/touchscreen/desirec_melfas.c b/drivers/input/touchscreen/desirec_melfas.c
 new file mode 100644
-index 000000000..0c9cf4cf9
+index 000000000..ade84d862
 --- /dev/null
 +++ b/drivers/input/touchscreen/desirec_melfas.c
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,421 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HTC Droid Eris (desirec) Melfas touchscreen: I2C 0x22, attention line active low.
@@ -108,16 +108,24 @@ index 000000000..0c9cf4cf9
 +	unsigned long n_reports, n_fail, n_backoff, n_reset;
 +};
 +
++/* A bus that times out (1 s per transfer) is stuck: do not repeat, or the boot stalls for minutes. A controller
++ * that is only asleep answers with a NACK (-EIO) at once, and that is worth repeating.
++ */
 +static int melfas_read(struct melfas *ts, u8 reg, u8 *buf, int len, int tries)
 +{
++	int ret;
++
 +	struct i2c_msg msg[2] = {
 +		{ .addr = ts->client->addr, .flags = 0, .len = 1, .buf = &reg },
 +		{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = len, .buf = buf },
 +	};
 +
 +	while (tries--) {
-+		if (i2c_transfer(ts->client->adapter, msg, 2) == 2)
++		ret = i2c_transfer(ts->client->adapter, msg, 2);
++		if (ret == 2)
 +			return 0;
++		if (ret == -ETIMEDOUT)
++			return ret;
 +		if (tries)
 +			msleep(10);
 +	}
@@ -126,9 +134,14 @@ index 000000000..0c9cf4cf9
 +
 +static int melfas_write(struct melfas *ts, const u8 *buf, int len, int tries)
 +{
++	int ret;
++
 +	while (tries--) {
-+		if (i2c_master_send(ts->client, buf, len) == len)
++		ret = i2c_master_send(ts->client, buf, len);
++		if (ret == len)
 +			return 0;
++		if (ret == -ETIMEDOUT)
++			return ret;
 +		if (tries)
 +			msleep(10);
 +	}
@@ -140,15 +153,19 @@ index 000000000..0c9cf4cf9
 +{
 +	static const u8 wake = REG_WAKE;
 +	u8 mode;
-+	int i;
++	int i, ret;
 +
 +	for (i = 1; i <= MELFAS_TRIES; i++) {
 +		if (i % 5 == 1) {
-+			melfas_write(ts, &wake, 1, 2);
++			if (melfas_write(ts, &wake, 1, 2) == -ETIMEDOUT)
++				return -ETIMEDOUT;
 +			msleep(15);
 +		}
 +		msleep(10);
-+		if (!melfas_read(ts, REG_OP_MODE, &mode, 1, 2) && (mode & MODE_ACTIVE))
++		ret = melfas_read(ts, REG_OP_MODE, &mode, 1, 2);
++		if (ret == -ETIMEDOUT)
++			return ret;
++		if (!ret && (mode & MODE_ACTIVE))
 +			return 0;
 +	}
 +	return -EIO;
@@ -528,6 +545,3 @@ index 000000000..1ec485016
 +}
 +
 +#endif
--- 
-2.43.0
-

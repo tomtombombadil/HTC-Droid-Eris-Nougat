@@ -1,6 +1,6 @@
-From bbbdd34733a35502b527977ae3f8d5d2b98d0e32 Mon Sep 17 00:00:00 2001
+From a81e41f96c87c894a42301107c79cde41fe13bd1 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:37:07 -0500
+Date: Fri, 25 Dec 2026 14:12:22 -0500
 Subject: [PATCH 2/4] drm/tiny: hero_mddi: panels and rails of the HTC Droid
  Eris
 
@@ -327,6 +327,3 @@ index f39fdf815..b7ea61c9d 100644
  	{ }
  };
  MODULE_DEVICE_TABLE(of, hero_mddi_of_match);
--- 
-2.43.0
-

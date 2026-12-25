@@ -99,9 +99,13 @@ the rest for error correction and would otherwise not find it.
 - Both kernels compile; the device tree differs from the Hero's only in the intended places.
 - Touch: the decoder gives HTC's result for 4,000,000 random reports (`tests/`, runs in every build).
 - Screen: the start and sleep command lists for panel types 4 and 6 equal HTC's. Type 11 was only read, not run.
-- The boot image unpacks and starts in a CPU emulator at the Eris addresses with one of the two RAM layouts, reads
-  the bootloader's tags, and a crash asks for a restart into recovery. The emulator got no further than unpacking the test
-  system: **screen, touch, SD card, USB and the test system itself have never run anywhere.**
+- The test image was started in a CPU emulator (`tests/emulator/`) at the Eris addresses, with both RAM layouts and with the
+  bootloader's memory tag missing. It read the panel type and memory size correctly, sent a readable boot log to the simulated panel,
+  identified a simulated touch controller, and got as far as starting `/init`. A crash asks for a restart into recovery.
+- In the emulator many runs stop at a random point in ordinary Linux code, a different one each time. Taken for
+  an emulator fault, not proven. If the phone also stops at random places, remember this.
+- `boot/init` was run by itself with a PC busybox: messages, countdown and restart work. It has never run on the kernel.
+- **Never exercised at all:** SD card, USB, Wi-Fi, sound, battery, real touches, and everything the modem answers.
 - The PowerShell tools were run against a simulated phone (wrong phone, wrong image, failed write, restore). The
   serial tool was only syntax-checked.
 

@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -qy gcc-arm-linux-gnueabi flex bison bc libssl-dev libelf-dev device-tree-compiler xz-utils lz4 cpio
+        run: sudo apt-get update -q && sudo apt-get install -qy gcc-arm-linux-gnueabi flex bison bc libssl-dev libelf-dev device-tree-compiler xz-utils lz4 cpio kmod
       - name: Kernel source
         run: |
           . ci/versions

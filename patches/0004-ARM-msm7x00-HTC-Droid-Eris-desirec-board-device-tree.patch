@@ -1,6 +1,6 @@
-From 44aa1996bae36fdb995c6870d674434da31a027b Mon Sep 17 00:00:00 2001
+From 0e132fed1d10f9df2cc69d08c58f51323b9a97f5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Fri, 25 Dec 2026 13:37:08 -0500
+Date: Fri, 25 Dec 2026 14:12:23 -0500
 Subject: [PATCH 4/4] ARM: msm7x00: HTC Droid Eris (desirec) board, device tree
  and configs
 
@@ -8,7 +8,7 @@ Subject: [PATCH 4/4] ARM: msm7x00: HTC Droid Eris (desirec) board, device tree
  arch/arm/boot/dts/qcom/Makefile            |   3 +-
  arch/arm/boot/dts/qcom/msm7600-desirec.dts | 320 +++++++++++++++++++++
  arch/arm/configs/desirec_defconfig         | 205 +++++++++++++
- arch/arm/configs/desirec_test_defconfig    | 141 +++++++++
+ arch/arm/configs/desirec_test_defconfig    | 143 +++++++++
  arch/arm/mach-msm7x00/Kconfig              |   9 +
  arch/arm/mach-msm7x00/Makefile             |   1 +
  arch/arm/mach-msm7x00/acpuclock-hero.c     |   2 +-
@@ -16,7 +16,7 @@ Subject: [PATCH 4/4] ARM: msm7x00: HTC Droid Eris (desirec) board, device tree
  arch/arm/mach-msm7x00/hero_crumb.c         |   5 +-
  arch/arm/mach-msm7x00/hero_dbgc.c          |   9 +
  include/linux/hero_crumb.h                 |   6 +
- 11 files changed, 925 insertions(+), 3 deletions(-)
+ 11 files changed, 927 insertions(+), 3 deletions(-)
  create mode 100644 arch/arm/boot/dts/qcom/msm7600-desirec.dts
  create mode 100644 arch/arm/configs/desirec_defconfig
  create mode 100644 arch/arm/configs/desirec_test_defconfig
@@ -574,10 +574,10 @@ index 000000000..cee780d93
 +CONFIG_REGULATOR_FIXED_VOLTAGE=y
 diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
 new file mode 100644
-index 000000000..ed9d1c633
+index 000000000..e1e7bf09d
 --- /dev/null
 +++ b/arch/arm/configs/desirec_test_defconfig
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,143 @@
 +# CONFIG_LOCALVERSION_AUTO is not set
 +CONFIG_KERNEL_XZ=y
 +# CONFIG_UTS_NS is not set
@@ -637,7 +637,7 @@ index 000000000..ed9d1c633
 +CONFIG_INPUT_MISC=y
 +CONFIG_INPUT_BMA150=y
 +CONFIG_INPUT_HERO_NAV=y
-+# CONFIG_VT is not set
++CONFIG_VT=y
 +# CONFIG_LEGACY_PTYS is not set
 +# CONFIG_LEGACY_TIOCSTI is not set
 +# CONFIG_LDISC_AUTOLOAD is not set
@@ -719,6 +719,8 @@ index 000000000..ed9d1c633
 +CONFIG_IKCONFIG_PROC=y
 +CONFIG_IIO=y
 +CONFIG_LEDS_HERO_MICROP=y
++CONFIG_FB=y
++CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 diff --git a/arch/arm/mach-msm7x00/Kconfig b/arch/arm/mach-msm7x00/Kconfig
 index 75ee74928..9ee31ad5a 100644
 --- a/arch/arm/mach-msm7x00/Kconfig
@@ -1066,6 +1068,3 @@ index 5f01a7747..b7b53d73a 100644
  #define HC_DBGC_PHYS	0x007a0000UL	/* old-style ram_console: {u32 "DBGC", start, size, data[]} */
  #define HC_DBGC_SIZE	0x20000UL
  #define HC_DBGC_VIRT	(HC_IO_SMI + (HC_DBGC_PHYS & 0xfffff))
--- 
-2.43.0
-
