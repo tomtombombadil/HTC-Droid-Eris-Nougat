@@ -6,7 +6,9 @@ usage: pack_android.py HERO_BOOT.img ZIMAGE DTB OUT.img BUILD_NAME [extra kernel
 import lzma, struct, sys, pathlib
 from pack_eris import build_image, compress, die
 
-# Software drawing, no radio, no camera, no overclock (HTC's 528 MHz is the top speed). None = remove the line.
+# Software drawing, no radio, no camera. None = remove the line.
+# ro.hero.oc_max: init allows overclocking up to this at every start. Not set: 528 MHz until somebody writes 1 to
+# /sys/module/hero_acpu/parameters/oc_allow. Set it to the highest speed that passed the tests on the phone.
 PROPS = {
     "ro.product.model": "Droid Eris",
     "ro.hardware.hwcomposer": None,	# gralloc.herohw3d stays: without /dev/msm_hw3dm it draws in software
@@ -15,7 +17,7 @@ PROPS = {
 }
 # hero_crumb.life: a start that hangs still ends in recovery. fake_battery: no battery driver without the modem link.
 CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero_crumb.smsm=9 hero_crumb.wdog=30 "
-       "hero_crumb.life=2400 hero_acpu.enable=1 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
+       "hero_crumb.life=2400 hero_acpu.oc_khz=691200 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
        "androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
        "firmware_class.path=/system/etc/firmware eris.build=")
 
