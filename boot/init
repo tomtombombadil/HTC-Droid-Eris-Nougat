@@ -4,7 +4,7 @@
 # its log to the SD card (one file, ERIS-TEST-LOG.TXT) and restarts into recovery by itself.
 B=/bin/busybox
 $B mkdir -p /proc /sys /dev /sd /tmp /sbin
-for a in cat ls ps mount umount dmesg stty reboot hexdump grep sync mkdir sleep tail head cut devmem echo date free \
+for a in sh cat ls ps mount umount dmesg stty reboot hexdump grep sync mkdir sleep tail head cut devmem echo date free \
 	kill dd wc rm sed find df i2cdetect i2cget base64 od md5sum timeout setsid cttyhack tr uptime; do $B ln -sf $B /bin/$a; done
 export PATH=/bin
 mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null
@@ -57,6 +57,7 @@ if save; then echo "  Log saved to the SD card." > $T; else echo "  Log NOT save
 for e in /dev/input/event*; do
 	[ -c "$e" ] || continue
 	n=$(cat /sys/class/input/${e##*/}/device/name)
+	[ "$n" = bma150 ] && continue	# the accelerometer never stops and would hide everything else
 	( hexdump -v -e '16/1 "%02x " "\n"' "$e" | while read -r l; do echo "$n $l"; echo "$n $l" >> /tmp/input.txt; done > $T ) &
 done
 

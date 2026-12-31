@@ -75,9 +75,10 @@ def main():
     if RAMDISK + len(rd) > RAM_END:
         die("ramdisk ends outside RAM")
 
+    # smsm=9: with the full announcement (RPCINIT, RUN) the Eris modem resets the phone 1.2 s later (test boots 1 to 3)
     cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
            "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
-           "ci_hdrc_hero.vbus_follow=0 eris.build=" + build + (" " + extra if extra else "")).encode()
+           "ci_hdrc_hero.vbus_follow=0 hero_crumb.smsm=9 eris.build=" + build + (" " + extra if extra else "")).encode()
     if len(cmd) >= 512:
         die("kernel command line too long (%d)" % len(cmd))
 

@@ -24,7 +24,7 @@ HTC Droid Eris, Verizon (CDMA). MacRom MR6 (Android 2.3.4). `PB00100 XC SHIP S-O
 A NAND backup is on the SD card (made without the ext part, which this card does not have).
 
 - **Recovery:** power off (pull the battery if needed), hold Volume Down + Power, then Volume Up. Proven by Tom.
-- **USB:** `VID_0BB4`; `PID_0C99` = with adb, `PID_0FF9` = storage only. Turn on Settings > Applications >
+- **USB:** `VID_0BB4`; `PID_0C98` = MR6 with adb + storage (seen 2026-12-31; `0C99` was expected), `PID_0FF9` = storage only (unproven). Turn on Settings > Applications >
   Development > USB debugging. If Windows has no driver: Google USB Driver, "Have Disk", "Android ADB Interface".
 - `fastboot boot` (try a kernel without writing it) is expected to be refused by this S-ON bootloader. Harmless to try.
 
@@ -33,6 +33,38 @@ the Hero's at 0x19200000.** A Hero boot image can not work here. The community 2
 addresses and is wrong; HTC's 2.6.29 source is the reference.
 
 ## Steps
+**Status 2026-12-31:** steps 1 to 4 done, every value as expected. Step 5: Linux runs and stays up (test boot 4).
+- **Test boot 1** (`eris-284a36a3`; log `logs/20261231-161610`, photos `logs/testboot1-photos/run2`). Proven: the kernel starts, both
+  RAM parts are used, text on the screen, touch panel, MicroP, accelerometer and the USB serial port (COM4) are found, log readable.
+  Failed: a hard reset without panic text about 2.1 to 2.4 s after start, in a loop.
+- **Cause of the resets: the modem.** It resets the phone about 1.2 s after our kernel announces itself with RPCINIT and RUN
+  (`smd.c`, `smd_core_init`). `hero_crumb.smsm=9` (announce INIT and SMDINIT only) stops it. Why the modem objects is not known yet;
+  battery, vibrator and clock use that RPC link, so this is a workaround.
+- Test boots 2 to 4 are image 1 with a changed header or device tree, made on the PC (`out\eris-test*.img`), changes added up:
+  2 = both card controllers off (loops), 3 = + `hero_clk.off_unused=0 initcall_debug ignore_loglevel` (loops),
+  **4 = + `hero_crumb.smsm=9`: stays up.** `/init` runs, green light on, touch and buttons change the screen (seen by Tom).
+  Not separated yet: whether the card controllers and the clock switch-off are fine with `smsm=9`.
+- In test 4 COM4 appears but writes to it time out: the USB shell does not answer. The screen is flooded by raw input events, probably
+  the accelerometer, which hides the "LINUX IS RUNNING" text.
+- **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
+  `/dev/kmsg` in recovery; then up to about 90 KB of our log can be read.
+- After that reset HBOOT starts `boot` again, not recovery. Hold Volume Down through a restart, then Volume Up: the log survives.
+- `last_kmsg.txt` can hold the ends of older boots after the newest one: look at where the time stamps jump back.
+- RA recovery's adbd does not know `adb reboot` ("error: closed"), so `Install-ErisTestBoot.ps1` does not restart the phone. Use
+  `-NoReboot`, then `adb shell "sync; /sbin/reboot"`. Its FLASH prompt needs a real window; piped text is refused.
+- The original boot partition is saved in `phone-backup\boot-original.img`. The phone's `boot` now holds the test image, not MR6.
+- Step 3 proven from MR6: `adb reboot recovery` reaches recovery by itself, adb answers after 27 s (same `PID_0C98`).
+- Step 4 proven: `last_kmsg.txt` held MR6's whole log (1,315 lines, "No errors detected"), ending in `Restarting system
+  with command 'recovery'`. Both are proven for HTC's 2.6.29 kernel only, not yet for ours.
+- The webcam (Brio 101) sees the phone. Single stills with ffmpeg (`-f dshow -vcodec mjpeg -video_size 1920x1080 -t 3
+  -update 1`) work; `-vf fps=1/2` saved no pictures. Always give ffmpeg a time limit.
+- "Device Descriptor Request Failed" (Code 43) was dirt in the phone's USB port. Cleaning it fixed it; no driver was changed.
+- adb on this PC comes from WinGet, not `C:\platform-tools`. Pass it to every tool with `-AdbPath`:
+  `"$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe\platform-tools\adb.exe"`
+- This phone: **two memory chips** (RAM `11200000-17ffffff` and `20000000-257fffff`, 198 MB), panel type 4, MicroP 01 11,
+  32 GB SDHC card. AMSS 4410 is taken from the config of the kernel MR6 runs, not read from the modem.
+- `Get-ErisInfo.ps1`: always pass `-OutputFolder` inside `phone-backup\`. Its default folder is not covered by `.gitignore`.
+
 **1. See the phone.** `C:\platform-tools\adb.exe devices` while MR6 runs. Then `.\tools\Get-ErisInfo.ps1 -AdbPath
 C:\platform-tools\adb.exe` (read-only).
 
