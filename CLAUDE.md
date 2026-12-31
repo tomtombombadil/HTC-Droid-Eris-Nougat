@@ -8,7 +8,8 @@ an expectation, not a result.** Update this file as things are proven or disprov
 1. **Write only the `boot` partition**, with `tools/Install-ErisTestBoot.ps1`. Never write or erase the bootloader
    (HBOOT), `radio`, `recovery`, `misc`, `system`, `cache` or `userdata`. No RUU, no S-OFF, no replacement HBOOT.
    Recovery is the way back from every failed start, so it stays untouched.
-2. **Ask Tom before every flash**, saying what the image is and what should happen. Do not use `-Force`.
+2. Tom gave standing permission on 2026-12-31 to flash test images to `boot` without asking (`-Force` is fine for that). Say what the
+   image is and what should happen. Everything outside `boot` stays forbidden; rules 1 and 3 to 8 still hold.
 3. Do not flash anything until steps 1 to 4 are done.
 4. Battery at 50 % or more before a flash.
 5. The PC is Windows: PowerShell only, no bash or Linux commands. Python only in a venv, installed with
@@ -46,6 +47,14 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   Not separated yet: whether the card controllers and the clock switch-off are fine with `smsm=9`.
 - In test 4 COM4 appears but writes to it time out: the USB shell does not answer. The screen is flooded by raw input events, probably
   the accelerometer, which hides the "LINUX IS RUNNING" text.
+- **Test boot 5** (`eris-2aefc53a`, from Actions; `logs/testboot5`): the log-in workaround is built in, card controllers and clock switch-off
+  are on again: all fine, no reset. **USB shell works** (COM4). **SD card works**: 50 MHz, 4 bits, about 13 MB/s, no errors, log saved to it.
+  Touch gives sensible positions. Keys, trackball and power key raise interrupts (their events were not shown: `hexdump` buffered them).
+  Restart into recovery worked by itself in test 4.
+- Wi-Fi: the WL1251 answers on SDIO but was refused ("no support for card's volts") with the supply labelled 1.8 V. Next image says 2.85 V
+  like HTC's kernel and prints the chip's own value.
+- Battery: with `smsm=9` the RPC link never opens, so `/sys/class/power_supply` is empty.
+- In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.
 - **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
   `/dev/kmsg` in recovery; then up to about 90 KB of our log can be read.
 - After that reset HBOOT starts `boot` again, not recovery. Hold Volume Down through a restart, then Volume Up: the log survives.

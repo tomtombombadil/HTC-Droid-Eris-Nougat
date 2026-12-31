@@ -58,7 +58,8 @@ for e in /dev/input/event*; do
 	[ -c "$e" ] || continue
 	n=$(cat /sys/class/input/${e##*/}/device/name)
 	[ "$n" = bma150 ] && continue	# the accelerometer never stops and would hide everything else
-	( hexdump -v -e '16/1 "%02x " "\n"' "$e" | while read -r l; do echo "$n $l"; echo "$n $l" >> /tmp/input.txt; done > $T ) &
+	# one hexdump per batch: a single one keeps its output back until it has 4 KB, so key presses never showed
+	( while :; do dd bs=1024 count=1 2>/dev/null | hexdump -v -e '16/1 "%02x " "\n"'; done < "$e" | while read -r l; do echo "$n $l"; echo "$n $l" >> /tmp/input.txt; done > $T ) &
 done
 
 # /tmp/stay (from the serial shell) keeps the system up until the kernel's own limit, hero_crumb.life

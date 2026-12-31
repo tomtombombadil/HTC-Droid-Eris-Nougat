@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 17:00:00 -0500
+Subject: [PATCH 5/5] mmc: core: print the card's OCR when no voltage matches
+
+The WL1251 of the Droid Eris answers but was refused; this shows what it asks for.
+---
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+index 29e80e5..c060c02 100644
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -1132,6 +1132,8 @@ u32 mmc_select_voltage(struct mmc_host *host, u32 ocr)
+ 		ocr &= ~0x7F;
+ 	}
+ 
++	if (!(ocr & host->ocr_avail))
++		dev_warn(mmc_dev(host), "card OCR 0x%08x, host 0x%08x\n", ocr, host->ocr_avail);
+ 	ocr &= host->ocr_avail;
+ 	if (!ocr) {
+ 		dev_warn(mmc_dev(host), "no support for card's volts\n");
+-- 
+2.50.0

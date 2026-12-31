@@ -196,12 +196,12 @@ index 000000000..09bb17f58
 +		};
 +
 +		/* The vendor kernel switches no WL1251 supply on this phone, only WIFI_EN and the oscillator. This one
-+		 * only tells the MMC core which I/O voltage the chip reports. */
++		 * only tells the MMC core the range the vendor kernel lists (MMC_VDD_28_29). 1.8 V was refused. */
 +		wlan_supply: wlan-supply {
 +			compatible = "regulator-fixed";
 +			regulator-name = "wlan-supply";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
++			regulator-min-microvolt = <2850000>;
++			regulator-max-microvolt = <2850000>;
 +			regulator-always-on;
 +		};
 +
