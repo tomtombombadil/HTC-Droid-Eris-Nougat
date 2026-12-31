@@ -18,6 +18,9 @@ bootloader's speed and no graphics chip. Your SD card will change these times.
 | by 5:20 | Android reports that the start is complete, but it is still busy |
 | about 7:40 | Lock screen seen. The screen had switched itself off after a minute without a touch, so it had to be woken |
 
+**Later starts:** 3:57 until Android reports complete, measured twice (`eris-3b0c7c65` and `eris-4148e4dd`, CPU speed control on). It then stays busy
+starting apps for several more minutes; about 10 minutes after the restart it is calm.
+
 - **Dark screen after about 5 minutes? Press the End/Power key once and wait.** It may only be asleep, and at first it reacts slowly.
 - If the start gets stuck, this test build restarts itself 40 minutes after the start at the latest. **It also does that when all is well.**
 - If the HTC logo comes back again and again, hold Volume Down through a restart, then press Volume Up for recovery.
@@ -29,6 +32,12 @@ to check each. Building on GitHub takes about 10 minutes, or 2 when only the And
 | Build | CPU | Opening Settings until it can be used |
 |---|---|---|
 | `eris-0dfb46ca` | fixed at the bootloader's speed | about 15 s (by hand, about 17 minutes after the start) |
+| `eris-4148e4dd` | 528 MHz | 13.2 s and 11.4 s (Android's own log, app closed before each) |
+| `eris-4148e4dd` | 691 MHz (overclocked by hand) | 11.7 s and 10.7 s (same) |
+
+**Overclocking:** 576, 614, 653 and 691 MHz each passed one minute of checked work on one phone, with no errors. That does not prove long-term
+stability, and other phones may differ. The clock is 31 % faster at 691 MHz, but the test did only about 19 % more work and Settings opened
+about 9 % sooner. The build starts at 528 MHz; overclocking is off unless you turn it on.
 
 ### What works
 Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test kernel also touch, buttons, trackball and the green light.
@@ -36,5 +45,8 @@ Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test
 ### What does not, or is not tested
 - No sound, camera, GPS, phone, mobile data or graphics chip: switched off in this build.
 - Battery level: Android shows a made-up 42 %. The modem link it needs makes the modem reset this phone, so it is off.
-- Wi-Fi: does not work in this build. A fix is built but not tested.
+- Wi-Fi: does not work in the first build that was started. From `eris-3b0c7c65` on it turns on and finds networks. Joining one is not tested yet. It needs HTC's
+  `Fw1251r1c.bin` from your own phone in `heroart/vendor-raw/` on the SD card.
+- The battery does not charge while this kernel runs, even on USB. Charge it in recovery or in the old Android.
+- Settings closes itself when you open Developer options, and on one item under Security.
 - The clock starts at midnight on 1 January 1970.
