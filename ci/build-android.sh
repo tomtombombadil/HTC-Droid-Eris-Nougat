@@ -20,7 +20,7 @@ S=$W/hn/heroart/system.img; M=$W/mnt; RC=$M/etc/init/hero-modules.rc
 sudo mount -o loop "$S" "$M"; trap 'sudo umount "$M" 2>/dev/null || true' EXIT
 [ -f "$RC" ] && [ -d "$M/lib/modules" ] || { echo "system.img is not as expected" >&2; exit 1; }
 ls -l "$M/lib/modules" | sed -n 1,5p; ls "$M/lib/hw" "$M/usr/keylayout" "$M/usr/idc"; df -k "$M" | tail -1
-ls "$M/lib/hw/gralloc.herodrm.so"	# default.prop asks for it
+ls "$M/lib/hw/gralloc.herohw3d.so" "$M/usr/idc/synaptics-rmi-touchscreen.idc"	# used below and by default.prop
 label() { sudo setfattr -n security.selinux -v "$(sudo getfattr --only-values -n security.selinux "$1" | tr -d '\0')" "$2"; }
 echo "-- Hero modules without an Eris one:"; comm -23 <(cd "$M/lib/modules"; ls ./*.ko) <(cd "$K/modules"; ls ./*.ko)
 ref=$(ls "$M"/lib/modules/*.ko | sed -n 1p); lab=$(sudo getfattr --only-values -n security.selinux "$ref" | tr -d '\0')
@@ -61,6 +61,9 @@ if [ ! -e "$KL/gpio-keys.kl" ]; then
 	echo "key 107   POWER" | sudo tee "$KL/gpio-keys.kl" >/dev/null
 	sudo chmod 644 "$KL/gpio-keys.kl"; label "$KL/Generic.kl" "$KL/gpio-keys.kl"
 fi
+# touch panel settings are found by device name: the Hero's (Synaptics) also for the Eris panel (Melfas)
+I=$M/usr/idc; cat "$I/synaptics-rmi-touchscreen.idc"
+sudo cp -a "$I/synaptics-rmi-touchscreen.idc" "$I/melfas-tsi-touchscreen.idc"
 df -k "$M" | tail -1
 sudo umount "$M"; trap - EXIT
 sudo e2fsck -fn "$S"

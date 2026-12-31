@@ -9,7 +9,7 @@ from pack_eris import build_image, compress, die
 # First start: software drawing, no radio, no camera, CPU at the bootloader's speed. None = remove the line.
 PROPS = {
     "ro.product.model": "Droid Eris",
-    "ro.hardware.gralloc": "herodrm", "ro.hardware.hwcomposer": None,
+    "ro.hardware.hwcomposer": None,	# gralloc.herohw3d stays: without /dev/msm_hw3dm it draws in software
     "ro.hero.hwc_fb565": None, "ro.hero.hwc_fb_buffers": None,
     "ro.hero.oc_max": None, "ro.hero.camera": "0", "hero.ril.autostart": "0",
 }

@@ -9,7 +9,9 @@ an expectation, not a result.** Update this file as things are proven or disprov
    (HBOOT), `radio`, `recovery`, `misc`, `system`, `cache` or `userdata`. No RUU, no S-OFF, no replacement HBOOT.
    Recovery is the way back from every failed start, so it stays untouched.
 2. Tom gave standing permission on 2026-12-31 to flash test images to `boot` without asking (`-Force` is fine for that). Say what the
-   image is and what should happen. Everything outside `boot` stays forbidden; rules 1 and 3 to 8 still hold.
+   image is and what should happen. Later that day Tom also allowed flashing
+   the whole Android image (boot, system, all of it). HeroNougat does not need that: its system and data are files on the SD card, so
+   only `boot` is written. HBOOT, radio, recovery and misc are not part of that image and stay untouched.
 3. Do not flash anything until steps 1 to 4 are done.
 4. Battery at 50 % or more before a flash.
 5. The PC is Windows: PowerShell only, no bash or Linux commands. Python only in a venv, installed with
