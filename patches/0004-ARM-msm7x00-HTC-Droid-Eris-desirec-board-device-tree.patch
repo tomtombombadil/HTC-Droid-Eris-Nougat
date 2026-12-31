@@ -196,12 +196,12 @@ index 000000000..09bb17f58
 +		};
 +
 +		/* The vendor kernel switches no WL1251 supply on this phone, only WIFI_EN and the oscillator. This one
-+		 * only tells the MMC core the range the vendor kernel lists (MMC_VDD_28_29). 1.8 V was refused. */
++		 * only tells the MMC core which I/O voltage the chip reports (on the Hero). */
 +		wlan_supply: wlan-supply {
 +			compatible = "regulator-fixed";
 +			regulator-name = "wlan-supply";
-+			regulator-min-microvolt = <2850000>;
-+			regulator-max-microvolt = <2850000>;
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
 +			regulator-always-on;
 +		};
 +
@@ -778,7 +778,7 @@ new file mode 100644
 index 000000000..40a4da17c
 --- /dev/null
 +++ b/arch/arm/mach-msm7x00/board-desirec.c
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,239 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HTC Droid Eris (desirec, PB00100, MSM7600): DT machine.
@@ -909,6 +909,16 @@ index 000000000..40a4da17c
 +	PCOM_GPIO_CFG(66, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT1 */
 +	PCOM_GPIO_CFG(67, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT0 */
 +};
++/* vendor wifi_on_gpio_table. The Hero's bootloader sets these pins, the Eris's does not: CMD5 read back as 0 */
++static const unsigned int wifi_pins[] __initconst = {
++	PCOM_GPIO_CFG(51, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT3 */
++	PCOM_GPIO_CFG(52, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT2 */
++	PCOM_GPIO_CFG(53, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT1 */
++	PCOM_GPIO_CFG(54, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_4MA),	/* DAT0 */
++	PCOM_GPIO_CFG(55, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_PULL_UP, PCOM_GPIO_8MA),	/* CMD */
++	PCOM_GPIO_CFG(56, 1, PCOM_GPIO_OUTPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* CLK */
++	PCOM_GPIO_CFG(29, 0, PCOM_GPIO_INPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_4MA),	/* interrupt */
++};
 +static const unsigned int bt_pins[] __initconst = {
 +	PCOM_GPIO_CFG(43, 2, PCOM_GPIO_OUTPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* RTS */
 +	PCOM_GPIO_CFG(44, 2, PCOM_GPIO_INPUT, PCOM_GPIO_NO_PULL, PCOM_GPIO_8MA),	/* CTS */
@@ -954,8 +964,10 @@ index 000000000..40a4da17c
 +{
 +	hero_crumb(HC_INIT_MACHINE);
 +	of_platform_default_populate(NULL, NULL, NULL);
-+	if (IS_ENABLED(CONFIG_MMC_ARMMMCI))
++	if (IS_ENABLED(CONFIG_MMC_ARMMMCI)) {
 +		desirec_pins(sd_pins, ARRAY_SIZE(sd_pins));
++		desirec_pins(wifi_pins, ARRAY_SIZE(wifi_pins));
++	}
 +	if (ARRAY_SIZE(desirec_i2c))
 +		i2c_register_board_info(0, desirec_i2c, ARRAY_SIZE(desirec_i2c));
 +	if (IS_ENABLED(CONFIG_INPUT_HERO_NAV))

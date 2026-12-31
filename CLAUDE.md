@@ -53,8 +53,12 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   are on again: all fine, no reset. **USB shell works** (COM4). **SD card works**: 50 MHz, 4 bits, about 13 MB/s, no errors, log saved to it.
   Touch gives sensible positions. Keys, trackball and power key raise interrupts (their events were not shown: `hexdump` buffered them).
   Restart into recovery worked by itself in test 4.
-- Wi-Fi: the WL1251 answers on SDIO but was refused ("no support for card's volts") with the supply labelled 1.8 V. Next image says 2.85 V
-  like HTC's kernel and prints the chip's own value.
+- **Test boot 6** (`eris-dbbbec48`): the "answer" of the Wi-Fi chip is all zeros. Cause (not yet proven): pins 51 to 56 and 29 are
+  never set up; HeroNougat leaves that to the Hero's bootloader. Patch 4 now sets them as HTC's kernel does. The voltage label
+  tried in this image made no difference and is back at 1.8 V.
+- Android: `ci/build-android.sh` (job `android`) makes `boot.img` and `system.img`; `userdata.img` is HeroNougat's own. The release has
+  only `gralloc.herohw3d`, which draws in software when there is no GPU. `heroart/userdata.img` is on the SD card, checked by MD5.
+- Memory idea: 0x25800000-0x27ffffff (40 MB, HTC's GPU, video and camera memory) is not given to Linux. Try it once Android runs.
 - Battery: with `smsm=9` the RPC link never opens, so `/sys/class/power_supply` is empty.
 - In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.
 - **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
