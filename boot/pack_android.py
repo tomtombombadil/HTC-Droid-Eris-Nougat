@@ -17,7 +17,7 @@ PROPS = {
 }
 # hero_crumb.life: a start that hangs still ends in recovery. fake_battery: no battery driver without the modem link.
 CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero_crumb.smsm=9 hero_crumb.wdog=30 "
-       "hero_crumb.life=2400 hero_acpu.oc_khz=691200 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
+       "hero_acpu.oc_khz=691200 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
        "androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
        "firmware_class.path=/system/etc/firmware eris.build=")
 
