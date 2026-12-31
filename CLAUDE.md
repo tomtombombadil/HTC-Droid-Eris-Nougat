@@ -61,6 +61,8 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Android boots** (`logs/android1`, boot image `eris-0dfb46ca`, first try, 2026-12-31 17:26:42): complete by 5:20, lock screen, then the home
   screen (seen by Tom). Times are in `docs/RELEASE-NOTES.md`: keep them up to date. This image has no Wi-Fi pins; the other build of the
   same commit (`out\eris-android-0dfb46ca`) has them, not tried yet.
+- Speed: Settings took about 15 s to open with `hero_acpu.enable=0` (Tom). Next Android image has `hero_acpu.enable=1`: same speed table and
+  528 MHz top speed as HTC's Eris kernel, no overclock.
 - A blank screen after the start can simply be Android's 1-minute screen timeout (`dumpsys power`: Asleep). `screencap` gave empty files.
 - `hero_mddi` is a module in the release kernel, so its switches on the kernel command line have no effect there (`panel_power_off` was 1).
   They belong on the `insmod` line in `hero-modules.rc`.

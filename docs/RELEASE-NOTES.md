@@ -25,6 +25,11 @@ bootloader's speed and no graphics chip. Your SD card will change these times.
 Preparing the SD card, over USB in recovery: `userdata.img` (1 GB) 11 minutes, `system.img` (534 MB) 6 minutes, plus about 1 minute
 to check each. Building on GitHub takes about 10 minutes, or 2 when only the Android packaging changed.
 
+### How fast it feels
+| Build | CPU | Opening Settings until it can be used |
+|---|---|---|
+| `eris-0dfb46ca` | fixed at the bootloader's speed | about 15 s (by hand, about 17 minutes after the start) |
+
 ### What works
 Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test kernel also touch, buttons, trackball and the green light.
 
