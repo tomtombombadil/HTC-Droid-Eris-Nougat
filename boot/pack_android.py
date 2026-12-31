@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""HeroNougat's boot.img -> the Droid Eris one: same ramdisk with a changed default.prop, Eris kernel and addresses.
+
+usage: pack_android.py HERO_BOOT.img ZIMAGE DTB OUT.img BUILD_NAME [extra kernel arguments]
+"""
+import lzma, struct, sys, pathlib
+from pack_eris import build_image, compress, die
+
+# First start: software drawing, no radio, no camera, CPU at the bootloader's speed. None = remove the line.
+PROPS = {
+    "ro.product.model": "Droid Eris",
+    "ro.hardware.gralloc": "herodrm", "ro.hardware.hwcomposer": None,
+    "ro.hero.hwc_fb565": None, "ro.hero.hwc_fb_buffers": None,
+    "ro.hero.oc_max": None, "ro.hero.camera": "0", "hero.ril.autostart": "0",
+}
+# hero_crumb.life: a start that hangs still ends in recovery. fake_battery: no battery driver without the modem link.
+CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero_crumb.smsm=9 hero_crumb.wdog=30 "
+       "hero_crumb.life=2400 hero_acpu.enable=0 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
+       "androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
+       "firmware_class.path=/system/etc/firmware eris.build=")
+
+def change_props(data):
+    out, seen = [], set()
+    for line in data.decode().splitlines():
+        key = line.partition("=")[0]
+        if key in PROPS and not line.startswith("#"):
+            seen.add(key)
+            if PROPS[key] is None:
+                continue
+            line = key + "=" + PROPS[key]
+        out.append(line)
+    if seen != set(PROPS):
+        die("default.prop has no " + ", ".join(sorted(set(PROPS) - seen)))
+    return ("\n".join(out) + "\n").encode()
+
+def main():
+    if len(sys.argv) < 6:
+        sys.exit(__doc__)
+    hero, zimage, dtb, out, build = sys.argv[1:6]
+    b = pathlib.Path(hero).read_bytes()
+    if b[:8] != b"ANDROID!":
+        die("not a boot image: " + hero)
+    ksize, rsize, page = (struct.unpack_from("<I", b, o)[0] for o in (8, 16, 36))
+    at = page + -(-ksize // page) * page
+    raw = lzma.decompress(b[at:at + rsize])
+
+    # copy the cpio entry by entry; only default.prop changes
+    new, p, changed = bytearray(), 0, 0
+    while True:
+        if raw[p:p + 6] != b"070701":
+            die("ramdisk not understood at %d" % p)
+        f = [int(raw[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]
+        name = raw[p + 110:p + 110 + f[11]]
+        d = -(-(p + 110 + f[11]) // 4) * 4
+        data = raw[d:d + f[6]]
+        p = -(-(d + f[6]) // 4) * 4
+        if name == b"default.prop\0":
+            data = change_props(data)
+            f[6], changed = len(data), changed + 1
+        new += b"070701" + b"".join(b"%08x" % v for v in f) + name
+        new += b"\0" * (-len(new) % 4)
+        new += data
+        new += b"\0" * (-len(new) % 4)
+        if name == b"TRAILER!!!\0":
+            break
+    if changed != 1:
+        die("default.prop found %d times" % changed)
+    build_image(zimage, dtb, compress(bytes(new)), " ".join([CMD + build] + sys.argv[6:]), "eris-android", out)
+
+main()

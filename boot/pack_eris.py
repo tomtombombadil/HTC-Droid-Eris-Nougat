@@ -35,9 +35,6 @@ def main():
         sys.exit(__doc__)
     zimage, dtb, init, busybox, out, build = sys.argv[1:7]
     extra = " ".join(sys.argv[7:])
-    z = pathlib.Path(zimage).read_bytes()
-    if struct.unpack_from("<I", z, 0x24)[0] != 0x016F2818:
-        die("not a zImage: " + zimage)
 
     raw = cpio([
         ("bin", 0o040755), ("dev", 0o040755), ("proc", 0o040755), ("sys", 0o040755),
@@ -45,9 +42,22 @@ def main():
         ("bin/busybox", 0o100755, pathlib.Path(busybox).read_bytes()),
         ("init", 0o100755, pathlib.Path(init).read_bytes().replace(b"\r\n", b"\n")),
     ])
-    filters = [{"id": lzma.FILTER_ARM}, {"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 20}]
-    rd = lzma.compress(raw, lzma.FORMAT_XZ, lzma.CHECK_CRC32, filters=filters)
+    # smsm=9: with the full announcement (RPCINIT, RUN) the Eris modem resets the phone 1.2 s later (test boots 1 to 3)
+    cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
+           "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
+           "ci_hdrc_hero.vbus_follow=0 hero_crumb.smsm=9 eris.build=" + build + (" " + extra if extra else ""))
+    build_image(zimage, dtb, compress(raw), cmd, "eris-test", out)
 
+def compress(raw):
+    filters = [{"id": lzma.FILTER_ARM}, {"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 20}]
+    return lzma.compress(raw, lzma.FORMAT_XZ, lzma.CHECK_CRC32, filters=filters)
+
+def build_image(zimage, dtb, rd, cmd, name, out):
+    """Every layout check, then the image. cmd: the kernel command line, name: up to 15 characters"""
+    z = pathlib.Path(zimage).read_bytes()
+    if struct.unpack_from("<I", z, 0x24)[0] != 0x016F2818:
+        die("not a zImage: " + zimage)
+    cmd = cmd.encode()
     with tempfile.TemporaryDirectory() as td:
         d = pathlib.Path(td) / "eris.dtb"
         d.write_bytes(pathlib.Path(dtb).read_bytes())
@@ -75,10 +85,6 @@ def main():
     if RAMDISK + len(rd) > RAM_END:
         die("ramdisk ends outside RAM")
 
-    # smsm=9: with the full announcement (RPCINIT, RUN) the Eris modem resets the phone 1.2 s later (test boots 1 to 3)
-    cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
-           "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
-           "ci_hdrc_hero.vbus_follow=0 hero_crumb.smsm=9 eris.build=" + build + (" " + extra if extra else "")).encode()
     if len(cmd) >= 512:
         die("kernel command line too long (%d)" % len(cmd))
 
@@ -86,7 +92,7 @@ def main():
     for part in (kern, rd, b""):
         sha.update(part + struct.pack("<I", len(part)))
     hdr = b"ANDROID!" + struct.pack("<10I", len(kern), KERNEL, len(rd), RAMDISK, 0, SECOND, TAGS, PAGE, 0, 0)
-    hdr += b"eris-test\0".ljust(16, b"\0") + cmd.ljust(512, b"\0") + sha.digest() + b"\0" * 12
+    hdr += name.encode()[:15].ljust(16, b"\0") + cmd.ljust(512, b"\0") + sha.digest() + b"\0" * 12
     pad = lambda b: b + b"\0" * (-len(b) % PAGE)
     img = pad(hdr) + pad(kern) + pad(rd)
     print("kernel %d (unpacks to %d), ramdisk %d, image %d of %d bytes" % (len(kern), unpacked, len(rd), len(img), BOOT_PARTITION))
@@ -96,4 +102,5 @@ def main():
     pathlib.Path(out).write_bytes(img)
     print("sha256 %s  %s" % (hashlib.sha256(img).hexdigest(), out))
 
-main()
+if __name__ == "__main__":
+    main()
