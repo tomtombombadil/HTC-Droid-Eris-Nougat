@@ -66,6 +66,8 @@ I=$M/usr/idc; cat "$I/synaptics-rmi-touchscreen.idc"
 sudo cp -a "$I/synaptics-rmi-touchscreen.idc" "$I/melfas-tsi-touchscreen.idc"
 df -k "$M" | tail -1
 sudo umount "$M"; trap - EXIT
+# HeroNougat's image has unset padding in its inode bitmap: repair (exit code 1 = repaired), then it must be clean
+sudo e2fsck -fy "$S" || [ $? -eq 1 ]
 sudo e2fsck -fn "$S"
 mv "$S" "$OUT/system.img"
 ( cd "$OUT" && sha256sum boot.img system.img > SHA256SUMS ); ls -l "$OUT"; cat "$OUT/SHA256SUMS"

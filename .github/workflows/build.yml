@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'tools/**']
+    paths-ignore: ['**.md', 'tools/**', 'ci/build-android.sh', 'boot/pack_android.py', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
