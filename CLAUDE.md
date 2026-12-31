@@ -68,7 +68,8 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   **All four passed** 60 s each of checked md5/gzip work (`eris-4148e4dd`, `logs/android3`), 0 PLL or voltage failures. Gain is small: rounds per
   minute 16 > 19, Settings 13.2/11.4 s at 528 MHz, 11.7/10.7 s at 691 MHz. Long-term stability is not proven.
 - At rest with the screen on the CPU is 98 % idle. During the start it swaps a lot (zram), system time up to 47 %: memory is the next thing to improve.
-- **Wi-Fi scan works** (`eris-3b0c7c65`): firmware Rev 4.0.4.3.5 boots, 13 entries in the scan list. `svc wifi enable` needs `su 0` in the adb shell.
+- **Wi-Fi scan works** (`eris-3b0c7c65`): firmware Rev 4.0.4.3.5 boots, 13 entries in the scan list. **Internet works** (`eris-4148e4dd`, WPA2/CCMP,
+  2.4 GHz: address, DNS, HTTPS, clock set from the network). `svc wifi enable` needs `su 0` in the adb shell.
 - Starting any `app_process` command (`am`, `input`, `svc`) takes seconds: allow for that in scripts, and read times from `logcat -b events`.
 - **Wi-Fi: the pins were the cause.** With them set (`testboot7`) the kernel finds the WL1251, and Android has `wlan0`. Firmware:
   `heroart/vendor-raw/Fw1251r1c.bin` on the SD card, same file as the Hero's.

@@ -45,8 +45,9 @@ Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test
 ### What does not, or is not tested
 - No sound, camera, GPS, phone, mobile data or graphics chip: switched off in this build.
 - Battery level: Android shows a made-up 42 %. The modem link it needs makes the modem reset this phone, so it is off.
-- Wi-Fi: does not work in the first build that was started. From `eris-3b0c7c65` on it turns on and finds networks. Joining one is not tested yet. It needs HTC's
+- Wi-Fi: does not work in the first build that was started. From `eris-3b0c7c65` on **it works**: joined a WPA2 network (2.4 GHz only) and reached the
+  internet about 12 s after Connect was tapped, HTTPS included. Long use is not tested yet. It needs HTC's
   `Fw1251r1c.bin` from your own phone in `heroart/vendor-raw/` on the SD card.
 - The battery does not charge while this kernel runs, even on USB. Charge it in recovery or in the old Android.
 - Settings closes itself when you open Developer options, and on one item under Security.
-- The clock starts at midnight on 1 January 1970.
+- The clock starts at midnight on 1 January 1970 and sets itself once Wi-Fi is connected.
