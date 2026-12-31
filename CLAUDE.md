@@ -58,6 +58,13 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   tried in this image made no difference and is back at 1.8 V.
 - Android: `ci/build-android.sh` (job `android`) makes `boot.img` and `system.img`; `userdata.img` is HeroNougat's own. The release has
   only `gralloc.herohw3d`, which draws in software when there is no GPU. `heroart/userdata.img` is on the SD card, checked by MD5.
+- **Android boots** (`logs/android1`, boot image `eris-0dfb46ca`, first try, 2026-12-31 17:26:42): complete by 5:20, lock screen, then the home
+  screen (seen by Tom). Times are in `docs/RELEASE-NOTES.md`: keep them up to date. This image has no Wi-Fi pins; the other build of the
+  same commit (`out\eris-android-0dfb46ca`) has them, not tried yet.
+- A blank screen after the start can simply be Android's 1-minute screen timeout (`dumpsys power`: Asleep). `screencap` gave empty files.
+- `hero_mddi` is a module in the release kernel, so its switches on the kernel command line have no effect there (`panel_power_off` was 1).
+  They belong on the `insmod` line in `hero-modules.rc`.
+- `hero_crumb.life=2400` restarts Android after 40 minutes even when all is well. Remove it once starts are reliable.
 - Memory idea: 0x25800000-0x27ffffff (40 MB, HTC's GPU, video and camera memory) is not given to Linux. Try it once Android runs.
 - Battery: with `smsm=9` the RPC link never opens, so `/sys/class/power_supply` is empty.
 - In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.

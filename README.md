@@ -3,8 +3,9 @@
 A port of [HeroNougat](https://github.com/outhud/heronougat) (Android 7.1.2 on Linux 7.3.8, made for the GSM HTC Hero)
 to the Verizon **HTC Droid Eris** (`desirec`).
 
-**Status: nothing here has run on a phone yet.** The kernel compiles and its parts were checked off the phone. Do not
-flash anything before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
+**Status 2026-12-31: Android 7.1.2 starts on the phone and reaches the home screen.** It is a test build: no sound, camera, battery level
+or graphics chip yet. What works and **how long the first start takes**: [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md). Do not flash anything
+before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
 
 | Folder | What |
 |---|---|
@@ -13,6 +14,7 @@ flash anything before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
 | `tools/` | PowerShell scripts for the PC the phone is connected to |
 | `ci/`, `.github/` | The build, which runs on GitHub Actions. Results: Actions > build > newest run > `eris-kernel` |
 | `docs/HARDWARE.md` | What is known about the Eris hardware, and where each fact comes from |
+| `docs/RELEASE-NOTES.md` | What works, what does not, and the measured start-up times |
 | `CLAUDE.md` | Working instructions for Claude Code: rules, steps, and how to read a failed start |
 
 ## On the PC
