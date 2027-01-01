@@ -78,6 +78,13 @@ int my_ioctl(int fd, unsigned long req, ...)
 	}
 	if (fd >= 0 && fd == ev) {
 		if (_IOC_NR(req) == 0x06) { strcpy(arg, "touch and keys"); return 0; }
+		if (_IOC_NR(req) == 0x1b) {	/* switches: headphones are in while the file exists */
+			memset(arg, 0, _IOC_SIZE(req));
+			if (!access(DIR "plug", F_OK))
+				*(unsigned char *)arg = 1 << SW_HEADPHONE_INSERT;
+			return 0;
+		}
+		if (_IOC_NR(req) < 0x40 || _IOC_SIZE(req) < sizeof(struct input_absinfo)) { errno = EINVAL; return -1; }
 		/* the phone's own touch range is not 320x480 either: the player must scale */
 		((struct input_absinfo *)arg)->maximum = _IOC_NR(req) == 0x40 + ABS_MT_POSITION_X ? 639 : 959;
 		return 0;

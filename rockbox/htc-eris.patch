@@ -2438,10 +2438,10 @@ index 0000000..dce8150
 +#endif /* _BUTTON_TARGET_H_ */
 diff --git a/firmware/target/hosted/hiby/eris/erislinux_codec.c b/firmware/target/hosted/hiby/eris/erislinux_codec.c
 new file mode 100644
-index 0000000..df2a745
+index 0000000..c99cab5
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/erislinux_codec.c
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,103 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -2461,6 +2461,7 @@ index 0000000..df2a745
 + * KIND, either express or implied.
 + *
 + ****************************************************************************/
++#include <stdio.h>
 +#include <alsa/asoundlib.h>
 +
 +#include "config.h"
@@ -2540,6 +2541,8 @@ index 0000000..df2a745
 +void audiohw_enable_speaker(bool on)
 +{
 +    route = on ? ROUTE_SPEAKER : ROUTE_HEADSET;
++    printf("sound from the %s\n", on ? "speaker" : "headphones");
++    fflush(stdout);
 +    set_control("Audio Route", route);
 +}
 diff --git a/firmware/target/hosted/hiby/eris/powermgmt-eris.c b/firmware/target/hosted/hiby/eris/powermgmt-eris.c

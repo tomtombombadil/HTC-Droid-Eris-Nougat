@@ -84,6 +84,10 @@ usb_drive() {
 	[ -n "$(cat $L)" ] && echo 1 > ${L%file}forced_eject
 	i=0; while ! mount_sd && [ $i -lt 10 ]; do i=$((i + 1)); sleep 1; done
 	console 0
+	# "Safely remove hardware" in Windows takes the whole phone away, serial port included: plug in again, without touching the cable
+	if [ $out -eq 0 ]; then
+		for u in /sys/class/udc/*/soft_connect; do echo disconnect > $u; sleep 1; echo connect > $u; done 2>> /tmp/player.log
+	fi
 }
 
 # three starts at most; /tmp/noplayer (from the serial shell) keeps it from starting again
