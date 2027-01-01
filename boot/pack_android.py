@@ -21,6 +21,15 @@ CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero
        "androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
        "firmware_class.path=/system/etc/firmware eris.build=")
 
+# With msm_hw3d.pool_kb among the extra arguments the graphics chip puts the windows together (HeroNougat's composer).
+# hero.hwc.library: HTC's library from the phone itself, changed by tools/Convert-ErisGpuLibrary.ps1, copied there by hand.
+if any(a.startswith("msm_hw3d.pool_kb=") for a in sys.argv[6:]):
+    for k in ("ro.hardware.hwcomposer", "ro.hero.hwc_fb565", "ro.hero.hwc_fb_buffers"):
+        del PROPS[k]
+    ADD = ["hero.hwc.library=/data/eris-gpu/libGLES_qcom.so"]
+else:
+    ADD = []
+
 def change_props(data):
     out, seen = [], set()
     for line in data.decode().splitlines():
@@ -33,7 +42,7 @@ def change_props(data):
         out.append(line)
     if seen != set(PROPS):
         die("default.prop has no " + ", ".join(sorted(set(PROPS) - seen)))
-    return ("\n".join(out) + "\n").encode()
+    return ("\n".join(out + ADD) + "\n").encode()
 
 def main():
     if len(sys.argv) < 6:

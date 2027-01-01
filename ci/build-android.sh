@@ -14,6 +14,9 @@ unzip -q -o "$W/hn.zip" boot.img heroart/system.img SHA256SUMS -d "$W/hn"
 
 echo "== boot.img"
 python3 "$ROOT/boot/pack_android.py" "$W/hn/boot.img" "$K/zImage" "$K/eris.dtb" "$OUT/boot.img" "${BUILD_NAME:-local}"
+# the same with the graphics chip on: needs the phone's own library, see boot/pack_android.py
+python3 "$ROOT/boot/pack_android.py" "$W/hn/boot.img" "$K/zImage" "$K/eris.dtb" "$OUT/boot-gpu.img" "${BUILD_NAME:-local}" \
+	msm_hw3d.pool_kb=6144
 
 echo "== system.img"
 S=$W/hn/heroart/system.img; M=$W/mnt; RC=$M/etc/init/hero-modules.rc
@@ -70,4 +73,4 @@ sudo umount "$M"; trap - EXIT
 sudo e2fsck -fy "$S" || [ $? -eq 1 ]
 sudo e2fsck -fn "$S"
 mv "$S" "$OUT/system.img"
-( cd "$OUT" && sha256sum boot.img system.img > SHA256SUMS ); ls -l "$OUT"; cat "$OUT/SHA256SUMS"
+( cd "$OUT" && sha256sum boot.img boot-gpu.img system.img > SHA256SUMS ); ls -l "$OUT"; cat "$OUT/SHA256SUMS"

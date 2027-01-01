@@ -40,7 +40,7 @@ new file mode 100644
 index 000000000..09bb17f58
 --- /dev/null
 +++ b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,329 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HTC Droid Eris (desirec, PB00100, MSM7600). Derived from msm7200a-hero.dts (the GSM Hero).
@@ -338,8 +338,17 @@ index 000000000..09bb17f58
 +			qcom,default-endpoint = <1>;	/* Speaker */
 +		};
 +
-+		/* Adreno 130 (msm_hw3d) is left out: its EBI pool is at 0x1d800000 or 0x25800000 depending on the RAM
-+		 * layout. Add it once the layout of a real phone is known. */
++		/* Adreno 130, as on the Hero: registers and INT_GRAPHICS are the same. SMI starts at 1 MB: HBOOT stays
++		 * resident below 0x90000 and the crash log (0x7a0000) must stay outside. EBI: 0x25800000 is right after Linux's
++		 * RAM on phones with two memory chips. On one-chip phones this address is wrong: do not use the chip there. */
++		gpu@a0000000 {
++			compatible = "qcom,msm7x00-hw3d";
++			reg = <0xa0000000 0x100000>, <0x00100000 0x600000>, <0x25800000 0x800000>;
++			reg-names = "regs", "smi", "ebi";
++			interrupts = <20 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clocks 8>, <&clocks 12>;
++			clock-names = "grp", "imem";
++		};
 +
 +		/* CSR timers: GPT at +0x00 (match IRQ 7), DGT at +0x10 (match IRQ 8 = Hero FIQ watchdog) */
 +		timer@c0100000 {
@@ -366,7 +375,7 @@ new file mode 100644
 index 000000000..cee780d93
 --- /dev/null
 +++ b/arch/arm/configs/desirec_defconfig
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,207 @@
 +# CONFIG_LOCALVERSION_AUTO is not set
 +CONFIG_KERNEL_XZ=y
 +CONFIG_AUDIT=y
@@ -554,6 +563,7 @@ index 000000000..cee780d93
 +CONFIG_DMA_CMA=y
 +CONFIG_CMA_SIZE_MBYTES=24
 +CONFIG_PAGE_BLOCK_MAX_ORDER=6
++CONFIG_MSM_HW3D=y
 +CONFIG_PRINTK_TIME=y
 +# CONFIG_SYMBOLIC_ERRNAME is not set
 +# CONFIG_DEBUG_BUGVERBOSE is not set
@@ -779,7 +789,7 @@ new file mode 100644
 index 000000000..40a4da17c
 --- /dev/null
 +++ b/arch/arm/mach-msm7x00/board-desirec.c
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,243 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HTC Droid Eris (desirec, PB00100, MSM7600): DT machine.
@@ -866,6 +876,10 @@ index 000000000..40a4da17c
 +	}
 +	desirec_mono_die = !!v;
 +	memblock_add(v ? RAM_MONO_BASE : RAM_DUAL_BASE, RAM_EXTRA_SIZE);
++	/* HTC's video, sound and camera memory, unused here. 0x25800000-0x25ffffff is the graphics chip's, and the last
++	 * 64 KiB stay out, as on the Hero. Only known for phones with two chips. */
++	if (!v)
++		memblock_add(0x26000000, 0x01ff0000);
 +}
 +
 +static void __init desirec_reserve(void)
