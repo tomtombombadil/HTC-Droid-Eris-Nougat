@@ -47,7 +47,22 @@ bad=0; for f in "$P/rockbox" "$P"/lib/* "$D"/.rockbox/codecs/*; do
 	$T-readelf -A "$f" 2>/dev/null | grep -E 'Tag_CPU_arch: v[789]|Tag_ABI_VFP_args' && { echo "$f is for a newer processor"; bad=1; }
 done; [ $bad = 0 ]
 echo "-- it must at least load here"
-if command -v qemu-arm >/dev/null; then qemu-arm -cpu arm1136 "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox"; fi
+cat > "$W/hello.c" <<'E'
+#include <stdio.h>
+#include <alsa/asoundlib.h>
+int main(void) { printf("hello, sound library %s\n", snd_asoundlib_version()); return 0; }
+E
+$T-gcc -mcpu=arm1136j-s -marm -mfloat-abi=soft -fno-pie -no-pie -o "$W/hello" "$W/hello.c" -lasound
+q() { echo "> ${*:2}"; "${@:2}" 2>&1 | tail -n "$1"; echo "= ${PIPESTATUS[0]}"; }
+Q="qemu-arm -cpu arm1136 $P/ld-linux.so.3 --library-path $P/lib"
+q 6 $Q --list "$W/hello" || true; q 3 $Q "$W/hello" || true
+q 12 $Q --list "$P/rockbox" || true
+q 12 $Q --list "$W/rb/rockbox.elf" || true
+q 12 qemu-arm -cpu max "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox" || true
+q 25 qemu-arm -strace -cpu arm1136 "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox" || true
+q 12 env LD_DEBUG=files,libs $Q --list "$P/rockbox" || true
+$T-readelf -lW "$P/rockbox" | head -40; $T-readelf -dW "$P/rockbox" | head -40
+q 12 qemu-arm -cpu arm1136 -L /usr/$T "$P/rockbox" --help || true
 ( cd "$D" && find . -type f | sort | xargs -d '\n' sha256sum > "$OUT/SDCARD-FILES.txt" )
 ( cd "$D" && zip -qr "$OUT/eris-player-sdcard.zip" . )
 ( cd "$OUT" && sha256sum eris-player-sdcard.zip SDCARD-FILES.txt > SHA256SUMS )
