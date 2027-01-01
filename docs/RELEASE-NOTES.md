@@ -69,7 +69,8 @@ Since Android is too slow on this phone, `rockbox/` turns it into a music player
 Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
 
 **Seen on the phone:**
-- It starts by itself. The player program starts about 4 to 4.5 s after the kernel.
+- It starts by itself. HTC's white bootloader screen shows for about 5 s, then it is dark for about 2 s, then a start animation (the dwarf planet Eris with a
+  record for a ring) runs for 5 s while the player loads. Filmed: first page about 12 s after the white screen appears.
 - WAV, MP3, FLAC, OGG and Opus played one after the other (five test files, 44.1 and 48 kHz) without a gap in the sound driver's counters. The
   processor was 8 to 18 % busy, 29 % for Opus. Headphones work. Loud bass distorted at first; the equalizer
   presets now leave room for what they boost.

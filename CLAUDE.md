@@ -135,7 +135,12 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - Holding the power key switches off (Tom; cable out). With the cable in Rockbox ignored it; changed in `41f1cd2b`. A switch-off saves `eris-player/last-log.txt`.
 - **No Rockbox logo on the player** (Tom). GPL v2 or later: keep the notices and licence texts, offer the source. Credit: Settings > About.
 - Gaps in the test rig came from the slow disk of the test servers: its files are in memory now, 4 of 4 runs without a gap.
-- **On the phone since 2027-01-01 17:13:** `eris-player-boot.img` of `feee71e3` (deep sleep on by default), player of `41f1cd2b`. Headphones work (Tom), unplugging pauses.
+- **Start animation** (`boot/splash`, filmed on the phone, `logs/splash2`): own program without libraries in the ramdisk, 17 to 19 pictures a second. Starts 3.4 s
+  after the kernel, at least 5 s, until the player's first page is ready; a key or a touch skips it (not tried). `/tmp/splash-end` = finish, `/tmp/splash-now` = at once.
+  The name on it is `name.h`, made by `New-SplashName.ps1 -Text ERIS`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
+  The white screen of about 5 s before it is HTC's bootloader and stays.
+- A pause pressed a few seconds after the start was lost once (song was still loading): open.
+- **On the phone since 2027-01-01 18:24:** `eris-player-boot.img` and player of `64d28d40`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
