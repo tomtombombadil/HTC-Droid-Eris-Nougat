@@ -20,7 +20,6 @@ echo "== rockbox"
 R=$W/rockbox; rm -rf "$R"; git init -q "$R"
 git -C "$R" fetch -q --depth 1 "$ROCKBOX_REPO" "$ROCKBOX_COMMIT"; git -C "$R" checkout -q FETCH_HEAD
 git -C "$R" apply --whitespace=nowarn "$ROOT/rockbox/htc-eris.patch"
-[ ! -f "$ROOT/rockbox/debug.patch" ] || git -C "$R" apply "$ROOT/rockbox/debug.patch"
 # the cross compiler looks here by itself
 sudo cp -a "$W/alsaroot/usr/include/alsa" /usr/$T/include/; sudo cp -a "$W"/alsaroot/usr/lib/libasound.so* /usr/$T/lib/
 mkdir -p "$W/rb"; cd "$W/rb"

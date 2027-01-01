@@ -659,7 +659,7 @@ index f03687d..5a6d53e 100644
      if(sig == SIGILL || sig == SIGFPE || sig == SIGSEGV || sig == SIGBUS || sig == SIGTRAP) {
          lcd_putsf(0, line++, "address %p", siginfo->si_addr);
 diff --git a/tools/configure b/tools/configure
-index f7bb149..f91d768 100644
+index f7bb149..43f6af5 100644
 --- a/tools/configure
 +++ b/tools/configure
 @@ -671,6 +671,24 @@ arm1176jzlinuxcc () {
@@ -668,7 +668,7 @@ index f7bb149..f91d768 100644
  
 +eriscc () {
 + GCCOPTS=`echo $CCOPTS | sed -e s/-ffreestanding// -e s/-nostdlib//`
-+ GCCOPTS="$GCCOPTS -mcpu=arm1136j-s -marm -mno-unaligned-access -mfloat-abi=soft -fno-pie -fno-stack-protector"
++ GCCOPTS="$GCCOPTS -mcpu=arm1136j-s -marm -mno-unaligned-access -mfloat-abi=soft -U_FILE_OFFSET_BITS -U_TIME_BITS -fno-pie -fno-stack-protector"
 + GCCOPTIMIZE=''
 + LDOPTS="-no-pie -lasound -lpthread -lm -ldl -lrt $LDOPTS"
 + GLOBAL_LDOPTS="$GLOBAL_LDOPTS -Wl,-z,defs -Wl,-z,noexecstack"
