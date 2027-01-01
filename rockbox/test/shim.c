@@ -49,7 +49,10 @@ static FILE *my_fopen(const char *path, const char *m)
 FILE *fopen(const char *path, const char *m) { return my_fopen(path, m); }
 FILE *fopen64(const char *path, const char *m) { return my_fopen(path, m); }
 
-int ioctl(int fd, unsigned long req, ...)
+/* Ubuntu's ARM compiler turns ioctl() into this one (64 bit times) */
+int __ioctl_time64(int fd, unsigned long req, ...) __attribute__((alias("my_ioctl")));
+int plain_ioctl(int fd, unsigned long req, ...) __asm__("ioctl") __attribute__((alias("my_ioctl")));
+int my_ioctl(int fd, unsigned long req, ...)
 {
 	static int (*real)(int, unsigned long, ...);
 	va_list a;
