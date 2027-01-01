@@ -36,6 +36,7 @@ key 217; shot 10-songs 2			# Search key: all songs
 tap 100 54; shot 11-now-playing 4		# the others follow by themselves
 key 115; shot 12-volume 1
 shot 13-later 3
+touch $E/stall; sleep 3; hung=1; [ -e $E/stall ] && hung=0	# the screen hangs 0.6 s in the middle of a song: nobody may hear that
 key 158; shot 14-mini-player 2
 key 172; shot 15-home-playing 2
 tap 100 98; shot 16-add-music 2; key 172
@@ -47,4 +48,5 @@ echo "-- what it printed"; head -60 "$OUT/player.log"
 python3 "$HERE/tones.py" check $E; sound=$?
 route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq | tr "\n" " ")
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
-[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 17 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $hung = 1 ] || echo "the screen was never asked to hang"
+[ $alive = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 17 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

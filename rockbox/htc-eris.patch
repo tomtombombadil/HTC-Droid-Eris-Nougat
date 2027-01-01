@@ -2706,18 +2706,182 @@ index 0000000..828380f
 +    return reason & 4 ? 1 : 0;       /* SMSM_WKUP_REASON_GPIO */
 +}
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
-index 10b379b..3e086b5 100644
+index 10b379b..4ea7f11 100644
 --- a/firmware/target/hosted/pcm-alsa.c
 +++ b/firmware/target/hosted/pcm-alsa.c
-@@ -99,7 +99,7 @@ static unsigned int xruns = 0;
+@@ -56,7 +56,9 @@
+ #include "logf.h"
+ 
+ #include <pthread.h>
++#include <sched.h>
+ #include <signal.h>
++#include <unistd.h>
+ 
+ /* plughw:0,0 works with both, however "default" is recommended.
+  * default doesnt seem to work with async callback but doesn't break
+@@ -99,7 +101,9 @@ static unsigned int xruns = 0;
  
  static snd_async_handler_t *ahandler = NULL;
  static pthread_mutex_t pcm_mtx;
 -static long signal_stack[SIGSTKSZ/sizeof(long)];
++#ifndef HTC_ERIS
 +static long signal_stack[65536/sizeof(long)] /* SIGSTKSZ is no constant in newer glibc */;
++#endif
  
  static const char *playback_dev = DEFAULT_PLAYBACK_DEVICE;
  
+@@ -144,7 +148,11 @@ static int set_hwparams(snd_pcm_t *handle, unsigned long sampr)
+         buffer_size = MIX_FRAME_SAMPLES * 2 * 4;
+         period_size = MIX_FRAME_SAMPLES * 2;
+     } else {
++#ifdef HTC_ERIS
++        buffer_size = MIX_FRAME_SAMPLES * 8;    /* 0.19 s */
++#else
+         buffer_size = MIX_FRAME_SAMPLES * 4;
++#endif
+         period_size = MIX_FRAME_SAMPLES;
+     }
+ 
+@@ -385,9 +393,13 @@ static void async_callback(snd_async_handler_t *ahandler)
+ {
+     int err;
+ 
++#ifdef HTC_ERIS
++    (void)ahandler;             /* called by feeder(), for the one device there is */
++#else
+     if (!ahandler) return;
+ 
+     snd_pcm_t *handle = snd_async_handler_get_pcm(ahandler);
++#endif
+ 
+     if (!handle) return;
+ 
+@@ -497,6 +509,39 @@ abort:
+     pthread_mutex_unlock(&pcm_mtx);
+ }
+ 
++#ifdef HTC_ERIS
++/* A thread of its own feeds the sound card, before all others. A signal handler would run in the thread that also draws,
++ * switches the screen on and reads the SD card: the music stopped whenever that one had to wait. */
++static void *feeder(void *unused)
++{
++    sigset_t all;
++    struct sched_param prio = { .sched_priority = 50 };
++
++    (void)unused;
++    sigfillset(&all);
++    pthread_sigmask(SIG_BLOCK, &all, NULL);
++    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &prio))
++        fprintf(stderr, "sound thread: no priority\n");
++    while (1)
++    {
++        bool playing = false;
++
++        pthread_mutex_lock(&pcm_mtx);
++        if (handle)
++        {
++            snd_pcm_state_t state = snd_pcm_state(handle);
++
++            playing = state == SND_PCM_STATE_RUNNING || state == SND_PCM_STATE_XRUN;
++            if (playing)
++                async_callback(NULL);
++        }
++        pthread_mutex_unlock(&pcm_mtx);
++        usleep(playing ? 30000 : 100000);
++    }
++    return NULL;
++}
++#endif
++
+ static void close_hwdev(void)
+ {
+     logf("closedev (%p)", handle);
+@@ -523,9 +568,11 @@ static void close_hwdev(void)
+ 
+ static void alsadev_cleanup(void)
+ {
++    pthread_mutex_lock(&pcm_mtx);
++    close_hwdev();
+     free(frames);
+     frames = NULL;
+-    close_hwdev();
++    pthread_mutex_unlock(&pcm_mtx);
+ }
+ 
+ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -557,6 +604,13 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+     pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+     pthread_mutex_init(&pcm_mtx, &attr);
+ 
++#ifdef HTC_ERIS
++    pthread_t thread;
++
++    err = pthread_create(&thread, NULL, feeder, NULL);
++    if (err)
++        panicf("No sound thread: %s", strerror(err));
++#else
+     /* assign alternative stack for the signal handlers */
+     stack_t ss = {
+         .ss_sp = signal_stack,
+@@ -585,6 +639,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+     {
+         panicf("Unable to install alternative signal stack: %s", strerror(err));
+     }
++#endif
+ 
+ #ifdef HAVE_RECORDING
+     current_alsa_mode = mode;
+@@ -650,7 +705,7 @@ static void sink_set_freq(uint16_t freq)
+     sink_unlock();
+ }
+ 
+-static void sink_dma_stop(void)
++static void dma_stop(void)
+ {
+     logf("PCM DMA stop (%d)", snd_pcm_state(handle));
+ 
+@@ -663,7 +718,7 @@ static void sink_dma_stop(void)
+ #endif
+ }
+ 
+-static void sink_dma_start(const void *addr, size_t size)
++static void dma_start(const void *addr, size_t size)
+ {
+     logf("PCM DMA start (%p %d)", addr, size);
+ 
+@@ -731,6 +786,10 @@ static void sink_dma_start(const void *addr, size_t size)
+                             break;
+                         }
+                     }
++#ifdef HTC_ERIS
++                    else
++                        break;      /* less than a buffer full: start with that */
++#endif
+                 }
+ #endif
+                 err = snd_pcm_start(handle);
+@@ -751,6 +810,21 @@ static void sink_dma_start(const void *addr, size_t size)
+     }
+ }
+ 
++/* not while feeder() is at it */
++static void sink_dma_stop(void)
++{
++    sink_lock();
++    dma_stop();
++    sink_unlock();
++}
++
++static void sink_dma_start(const void *addr, size_t size)
++{
++    sink_lock();
++    dma_start(addr, size);
++    sink_unlock();
++}
++
+ static void sink_dma_postinit(void)
+ {
+     audiohw_postinit();
 diff --git a/firmware/target/hosted/system-hosted.c b/firmware/target/hosted/system-hosted.c
 index f03687d..5a6d53e 100644
 --- a/firmware/target/hosted/system-hosted.c

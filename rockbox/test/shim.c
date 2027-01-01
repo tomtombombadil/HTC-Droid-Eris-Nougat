@@ -73,6 +73,12 @@ int my_ioctl(int fd, unsigned long req, ...)
 		} else if (req == FBIOGET_VSCREENINFO) {
 			struct fb_var_screeninfo *v = arg;
 			memset(v, 0, sizeof(*v)); v->xres = v->xres_virtual = 320; v->yres = v->yres_virtual = 480; v->bits_per_pixel = 16;
+		} else if (!access(DIR "stall", F_OK)) {	/* a screen that takes its time: nothing else runs in this thread, not even signals */
+			sigset_t a, old;
+
+			sigfillset(&a); pthread_sigmask(SIG_BLOCK, &a, &old);
+			usleep(600000); unlink(DIR "stall");
+			pthread_sigmask(SIG_SETMASK, &old, NULL);
 		}
 		return 0;
 	}
