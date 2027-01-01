@@ -34,7 +34,7 @@ unzip -q rockbox.zip -d "$D"
 $T-strip -o "$P/rockbox" rockbox.elf
 echo "-- fonts: Inter (SIL Open Font License)"
 gcc -O1 -w -DROCKBOX -o "$W/convttf" "$R/tools/convttf.c" $(pkg-config --cflags --libs freetype2) -lm
-inter() { f=$(dpkg -L fonts-inter | grep -E "/Inter-$1\.(otf|ttf)$" | head -n 1); "$W/convttf" -p "$2" -s 32 -l 8364 -o "$D/.rockbox/fonts/$3.fnt" "$f" > "$W/convttf.log" 2>&1 || { tail -5 "$W/convttf.log"; false; }; }
+inter() { f=$(dpkg -L fonts-inter | grep -E "/Inter-$1\.(otf|ttf)$" | head -n 1); "$W/convttf" -p "$2" -c 1 -s 32 -l 8364 -o "$D/.rockbox/fonts/$3.fnt" "$f" > "$W/convttf.log" 2>&1 || { tail -5 "$W/convttf.log"; false; }; }
 inter Regular 14 eris-small; inter SemiBold 18 eris-row; inter Bold 22 eris-big; ls -l "$D"/.rockbox/fonts/eris-*
 cp "$(dpkg -L fonts-inter | grep -i copyright)" "$P/Inter-license.txt"
 L=/usr/$T/lib

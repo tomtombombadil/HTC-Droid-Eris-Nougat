@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..fb4e709
+index 0000000..15119a1
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1266 @@
+@@ -0,0 +1,1297 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -695,11 +695,15 @@ index 0000000..fb4e709
 +    lcd_set_drawmode(DRMODE_SOLID);
 +}
 +
-+/* a triangle that points right (dir 1) or left (-1), h high and h / 2 wide */
++/* a triangle that points right (dir 1) or left (-1), h high and nearly as wide */
 +static void tri(int x, int y, int h, int dir, unsigned c)
 +{
-+    for (int i = 0; i < h / 2; i++)
-+        rect(dir > 0 ? x + i : x + h / 2 - 1 - i, y + i, 1, h - 2 * i, c);
++    int w = h * 7 / 8;
++    for (int i = 0; i < w; i++)
++    {
++        int in = i * h / (2 * w);
++        rect(dir > 0 ? x + i : x + w - 1 - i, y + in, 1, h - 2 * in, c);
++    }
 +}
 +
 +static void play_icon(int cx, int cy, int h, bool playing, unsigned c)
@@ -710,7 +714,7 @@ index 0000000..fb4e709
 +        rect(cx + h * 3 / 20, cy - h / 2, h / 4, h, c);
 +    }
 +    else
-+        tri(cx - h / 5, cy - h / 2, h, 1, c);
++        tri(cx - h * 3 / 8, cy - h / 2, h, 1, c);
 +}
 +
 +static unsigned hash(const char *s)
@@ -1272,8 +1276,9 @@ index 0000000..fb4e709
 +    rect(LCD_WIDTH - 34, 11, 20 * b / 100, 9, b < 15 && !charging_state() ? 0xc23b32 : 0x3f9b45);
 +    if (charging_state())
 +    {
-+        tri(LCD_WIDTH - 25, 11, 9, 1, INK);
-+        tri(LCD_WIDTH - 29, 11, 9, -1, INK);
++        static const char bolt[] = { 4, 3, 3, 2, 1, 4, 3, 3, 2 }, wide[] = { 2, 2, 2, 6, 6, 2, 2, 1, 1 };
++        for (int i = 0; i < 9; i++)
++            rect(LCD_WIDTH - 28 + bolt[i], 11 + i, wide[i], 1, INK);
 +    }
 +}
 +
@@ -1404,13 +1409,13 @@ index 0000000..fb4e709
 +    text(f_small, 12, BAR + 12 + LIB_COVER + 42, LCD_WIDTH - 24, 1, GREY, line);
 +    draw_progress();
 +    int y = 437;
-+    rect(55, y - 13, 4, 26, 0x1b2026);
-+    tri(60, y - 13, 26, -1, 0x1b2026);
-+    tri(74, y - 13, 26, -1, 0x1b2026);
-+    play_icon(160, y, 34, playing(), 0x1b2026);
-+    tri(233, y - 13, 26, 1, 0x1b2026);
-+    tri(247, y - 13, 26, 1, 0x1b2026);
-+    rect(261, y - 13, 4, 26, 0x1b2026);
++    rect(41, y - 11, 4, 22, 0x1b2026);
++    tri(46, y - 11, 22, -1, 0x1b2026);
++    tri(65, y - 11, 22, -1, 0x1b2026);
++    play_icon(160, y, 32, playing(), 0x1b2026);
++    tri(236, y - 11, 22, 1, 0x1b2026);
++    tri(255, y - 11, 22, 1, 0x1b2026);
++    rect(275, y - 11, 4, 22, 0x1b2026);
 +}
 +
 +/* an album seen from the side: w columns from x on, the edge next to the middle is the smaller one */
@@ -1717,6 +1722,31 @@ index 0000000..fb4e709
 +    }
 +}
 +
++/* Nothing plays, the screen is dark, no cable: let the whole phone sleep. Every wake-up that no key caused (the modem has
++ * something to say) ends in sleep again. If the kernel cannot sleep, the phone switches off after the idle time instead. */
++static long sleep_at;
++
++static void idle_sleep(bool lit)
++{
++    static int failed;
++
++    if (lit || playing() || power_input_present() || failed > 20)
++    {
++        sleep_at = current_tick + 10 * HZ;
++        return;
++    }
++    if (TIME_BEFORE(current_tick, sleep_at))
++        return;
++    status_save(true);
++    int r = eris_suspend();
++    if (r > 0)
++        backlight_on();
++    failed = r < 0 ? failed + 1 : 0;
++    if (r >= 0)
++        reset_poweroff_timer();
++    sleep_at = current_tick + (r < 0 ? 5 * HZ : HZ);
++}
++
 +/* load one cover that the screen wants; true if there was one */
 +static bool load_cover(void)
 +{
@@ -1796,6 +1826,7 @@ index 0000000..fb4e709
 +            was_playing = p;
 +            was_battery = bat;
 +            was_cable = cable;
++            idle_sleep(lit);
 +            if (!fin.speed && lit && load_cover())
 +                dirty = true;
 +            if (s->id == S_NOW && now.path[0] && lit && !dirty &&
@@ -1837,10 +1868,10 @@ index 0000000..fb4e709
 +}
 diff --git a/apps/eris_ui.h b/apps/eris_ui.h
 new file mode 100644
-index 0000000..58af32b
+index 0000000..aebd638
 --- /dev/null
 +++ b/apps/eris_ui.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +/* The music player's own interface for the HTC Droid Eris: eris_ui.c draws, eris_library.c knows the songs. */
 +#ifndef ERIS_UI_H
 +#define ERIS_UI_H
@@ -1858,6 +1889,7 @@ index 0000000..58af32b
 +void eris_ui(void);
 +void eris_ui_message(const char *big, const char *small);
 +void eris_usb_drive(void);      /* firmware/target/hosted/hiby/eris/usb-eris.c */
++int eris_suspend(void);         /* same file */
 +
 +void lib_start(void);           /* read the library; look for songs if there is none or the card was with a PC */
 +void lib_update(void);          /* look for new songs now */
@@ -2492,10 +2524,10 @@ index 0000000..9022e04
 +};
 diff --git a/firmware/target/hosted/hiby/eris/usb-eris.c b/firmware/target/hosted/hiby/eris/usb-eris.c
 new file mode 100644
-index 0000000..9636dd2
+index 0000000..828380f
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/usb-eris.c
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,91 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -2521,6 +2553,9 @@ index 0000000..9636dd2
 +#include <fcntl.h>
 +#include <signal.h>
 +#include <unistd.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
 +
 +/* The USB port carries a serial shell. The card stays with the player. */
 +int usb_detect(void)
@@ -2556,6 +2591,33 @@ index 0000000..9636dd2
 +        close(fd);
 +    sync();
 +    kill(getpid(), SIGKILL);
++}
++
++/* Suspend to RAM. 1: a key woke the phone; 0: something else did; -1: it does not want to sleep now. */
++int eris_suspend(void)
++{
++    char buf[200] = "", *p;
++    unsigned reason = 0;
++    int fd = open("/sys/power/state", O_WRONLY), n;
++
++    if (fd < 0)
++        return -1;
++    sync();
++    n = write(fd, "mem", 3);
++    close(fd);
++    if (n != 3)
++        return -1;
++    fd = open("/sys/module/hero_suspend/parameters/last", O_RDONLY);
++    if (fd >= 0)
++    {
++        n = read(fd, buf, sizeof(buf) - 1);
++        buf[n > 0 ? n : 0] = 0;
++        close(fd);
++    }
++    printf("slept: %s", buf);
++    if ((p = strstr(buf, "reason 0x")))
++        reason = strtoul(p + 7, NULL, 16);
++    return reason & 4 ? 1 : 0;       /* SMSM_WKUP_REASON_GPIO */
 +}
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
 index 10b379b..3e086b5 100644
