@@ -1,3 +1,16 @@
+diff --git a/apps/SOURCES b/apps/SOURCES
+index cf7cc0f..fb96d85 100644
+--- a/apps/SOURCES
++++ b/apps/SOURCES
+@@ -160,7 +160,7 @@ radio/radioart.c
+ #endif
+ #endif
+ 
+-#if INPUT_SRC_CAPS != 0
++#if INPUT_SRC_CAPS != 0 || defined(HTC_ERIS)
+ audio_path.c
+ #endif /* INPUT_SRC_CAPS != 0 */
+ audio_thread.c
 diff --git a/firmware/SOURCES b/firmware/SOURCES
 index b11e402..ee8d435 100644
 --- a/firmware/SOURCES
@@ -533,10 +546,10 @@ index 0000000..9022e04
 +};
 diff --git a/firmware/target/hosted/hiby/eris/usb-eris.c b/firmware/target/hosted/hiby/eris/usb-eris.c
 new file mode 100644
-index 0000000..d92263c
+index 0000000..319b9a8
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/usb-eris.c
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,47 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -569,11 +582,6 @@ index 0000000..d92263c
 +void usb_enable(bool on)
 +{
 +    (void)on;
-+}
-+
-+void usb_set_mode(int mode)
-+{
-+    (void)mode;
 +}
 +
 +void usb_init_device(void)
