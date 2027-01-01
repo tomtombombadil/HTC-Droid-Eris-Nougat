@@ -1,6 +1,6 @@
 # tones.py make FOLDER: one test file per format, each with its own tone. tones.py check FOLDER: was each one played, for how long?
 import math, os, struct, subprocess, sys, wave
-TONES = {'1.wav': 440, '2.mp3': 620, '3.flac': 860, '4.ogg': 1180}
+TONES = {'1.wav': 440, '2.mp3': 620, '3.flac': 860, '4.ogg': 1180, '5.opus': 1500}
 SEC = 5
 def make(d):
     os.makedirs(d, exist_ok=True)
@@ -10,7 +10,7 @@ def make(d):
             x.setparams((2, 2, 44100, 0, 'NONE', ''))
             x.writeframes(b''.join(struct.pack('<2h', *[int(9000 * math.sin(2 * math.pi * f * i / 44100))] * 2) for i in range(44100 * SEC)))
         subprocess.run({'wav': ['cp', w, o], 'mp3': ['lame', '--quiet', '-b', '192', w, o], 'flac': ['flac', '-s', '-f', '-o', o, w],
-                        'ogg': ['oggenc', '-Q', '-o', o, w]}[name.split('.')[1]], check=True)
+                        'ogg': ['oggenc', '-Q', '-o', o, w], 'opus': ['opusenc', '--quiet', w, o]}[name.split('.')[1]], check=True)
 def check(d):
     rate, total, xruns = map(int, open(f'{d}/sound.txt').read().split())
     b = open(f'{d}/sound.raw', 'rb').read(); n = rate // 10; heard = dict.fromkeys(TONES, 0)
