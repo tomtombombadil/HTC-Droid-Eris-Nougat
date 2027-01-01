@@ -1,0 +1,39 @@
+From 5055cc591185b5195a8548e024703dc744ed719c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 08:36:35 -0500
+Subject: [PATCH] sound: msm7k: start at the beginning of the ring after
+ prepare
+
+snd_pcm_do_prepare() resets hw_ptr and appl_ptr to 0 once the driver's prepare has run. The driver started at the
+position before the reset instead, so the first pointer read looked as if that many frames had been played: an
+underrun, a restart, the next underrun, without end. Heard as silence when a player changes the sample rate.
+---
+ sound/arm/msm7k/msm7k-pcm.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/sound/arm/msm7k/msm7k-pcm.c b/sound/arm/msm7k/msm7k-pcm.c
+index 3475701..b1109b9 100644
+--- a/sound/arm/msm7k/msm7k-pcm.c
++++ b/sound/arm/msm7k/msm7k-pcm.c
+@@ -615,13 +615,13 @@ static int msm7k_pcm_prepare(struct snd_pcm_substream *sub)
+ 	}
+ 	s->period_bytes = frames_to_bytes(rt, rt->period_size);
+ 	s->buffer_bytes = frames_to_bytes(rt, rt->buffer_size);
+-	/* ALSA keeps hw_ptr across prepare (and sets appl_ptr = hw_ptr after this): the ring
+-	 * position of both is hw_ptr % buffer_size, not 0, after an xrun restart */
+-	s->ring_start = sub->stream == SNDRV_PCM_STREAM_PLAYBACK ?
+-		frames_to_bytes(rt, rt->status->hw_ptr % rt->buffer_size) : 0;
++	/* snd_pcm_do_prepare() resets hw_ptr and appl_ptr to 0 after this (snd_pcm_lib_ioctl_reset: the
++	 * stream is not running): both start at the beginning of the ring. Starting at the old
++	 * hw_ptr made ALSA see that many frames played at once: an endless underrun after a rate change */
++	s->ring_start = 0;
+ 	s->hw_off = s->ring_start;
+ 	s->copy_off = s->ring_start;
+-	s->appl_last = rt->status->hw_ptr;
++	s->appl_last = 0;
+ 	s->written = s->sent = 0;
+ 	s->npend = 0;
+ 	return 0;
+-- 
+2.56.1.windows.2
+
