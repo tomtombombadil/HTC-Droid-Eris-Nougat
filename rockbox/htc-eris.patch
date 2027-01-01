@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..f8770b3
+index 0000000..54ee7cf
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1308 @@
+@@ -0,0 +1,1338 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -1697,8 +1697,24 @@ index 0000000..f8770b3
 +    fin.y = y;
 +}
 +
++static void lock(bool on)
++{
++    eris_locked = on;
++    backlight_on_ignore(on, 0);
++    if (on)
++        backlight_off();
++    else
++        backlight_on();
++}
++
 +static void key(long b)
 +{
++    static bool held;       /* a long press of the power key is for switching off */
++
++    if (b == BUTTON_POWER)
++        held = false;
++    else if (b == (BUTTON_POWER | BUTTON_REPEAT))
++        held = true;
 +    switch (b & ~BUTTON_REPEAT)
 +    {
 +    case BUTTON_VOL_UP: volume_add(4); break;
@@ -1725,7 +1741,10 @@ index 0000000..f8770b3
 +        if (top_scr->id != S_SONGS)
 +            push(S_SONGS, 0);
 +        break;
-+    case BUTTON_POWER | BUTTON_REL: backlight_off(); break;
++    case BUTTON_POWER | BUTTON_REL:
++        if (!held)
++            lock(true);
++        break;
 +    }
 +}
 +
@@ -1739,7 +1758,7 @@ index 0000000..f8770b3
 +
 +    if (lit || playing() || power_input_present() || failed > 20)
 +    {
-+        sleep_at = current_tick + 10 * HZ;
++        sleep_at = current_tick + (eris_locked ? 3 : 60) * HZ;   /* a touch wakes the screen only until then */
 +        return;
 +    }
 +    if (TIME_BEFORE(current_tick, sleep_at))
@@ -1747,7 +1766,7 @@ index 0000000..f8770b3
 +    status_save(true);
 +    int r = eris_suspend();
 +    if (r > 0)
-+        backlight_on();
++        backlight_on();                 /* does nothing while locked: the power key itself arrives as well */
 +    failed = r < 0 ? failed + 1 : 0;
 +    if (r >= 0)
 +        reset_poweroff_timer();
@@ -1807,8 +1826,10 @@ index 0000000..f8770b3
 +    while (1)
 +    {
 +        struct scr *s = top_scr;
-+        bool lit = is_backlight_on(true);
++        bool lit = !eris_locked && is_backlight_on(true);
 +
++        if (eris_locked && is_backlight_on(true))
++            backlight_off();            /* the charger was plugged in or out */
 +        if (fin.speed && !fin.down)     /* the list rolls on and slows down */
 +        {
 +            int old = s->top;
@@ -1861,6 +1882,15 @@ index 0000000..f8770b3
 +        {
 +            intptr_t d = button_get_data();
 +            finger(d >> 16 & 0xffff, d & 0xffff, b & BUTTON_REL);
++            continue;
++        }
++        if (eris_locked && (b & BUTTON_POWER))
++        {
++            if (b == BUTTON_POWER)
++            {
++                lock(false);
++                swallow = true;
++            }
 +            continue;
 +        }
 +        /* a key that only lights the screen; volume and play work in the dark */
@@ -2156,10 +2186,10 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..16e7ada 100644
+index 1c5e2ab..e119b7e 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
-@@ -50,7 +50,18 @@
+@@ -50,7 +50,19 @@
     * Compute to angular velocity (degrees per second)
  
   */
@@ -2171,6 +2201,7 @@ index 1c5e2ab..16e7ada 100644
 +#define NR_POLL_DESC    8
 +/* largest touch position the controller reports, from the driver */
 +static int touch_max_x = LCD_WIDTH - 1, touch_max_y = LCD_HEIGHT - 1;
++volatile bool eris_locked;
 +static int switch_dev = -1;         /* the input device that knows about the headphone plug */
 +#else
  #define NR_POLL_DESC    5
@@ -2178,7 +2209,7 @@ index 1c5e2ab..16e7ada 100644
  
  static int num_devices = 0;
  static struct pollfd poll_fds[NR_POLL_DESC];
-@@ -64,6 +75,30 @@ void button_add_input_device(int i)
+@@ -64,6 +76,30 @@ void button_add_input_device(int i)
      char path[32];
      snprintf(path, sizeof(path), "/dev/input/event%d", i);
      fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
@@ -2209,7 +2240,7 @@ index 1c5e2ab..16e7ada 100644
      poll_fds[i].fd = fd >= 0 ? fd : -1;
      if(fd >= 0)
      {
-@@ -83,11 +118,32 @@ void button_init_device(void)
+@@ -83,11 +119,32 @@ void button_init_device(void)
      }
  }
  
@@ -2242,18 +2273,20 @@ index 1c5e2ab..16e7ada 100644
  
      if (i == num_devices - 1)
          num_devices = i;
-@@ -186,6 +242,10 @@ int button_read_device(BDATA)
+@@ -186,6 +243,12 @@ int button_read_device(BDATA)
  {
      static int button_bitmap = 0;
      struct input_event event;
 +#ifdef HTC_ERIS
-+    /* in a pocket: with the screen dark only real keys count, not glass and ball */
-+    const bool dark = !is_backlight_on(true);
++    /* Dark by itself: the first touch of the glass only lights the screen. Locked: nothing but power and volume counts. */
++    const bool dark = eris_locked || !is_backlight_on(true);
++    static bool ignore_touch;           /* until the finger is gone */
++    bool wake = false;
 +#endif
  
  #if defined(HAVE_BUTTON_DATA) && !defined(HAVE_TOUCHSCREEN)
      (void)data;
-@@ -204,6 +264,10 @@ int button_read_device(BDATA)
+@@ -204,6 +267,10 @@ int button_read_device(BDATA)
      }
  #endif
  
@@ -2264,18 +2297,27 @@ index 1c5e2ab..16e7ada 100644
      /* check if there are any events pending and process them */
      while(poll(poll_fds, num_devices, 0)) {
          for(int i = 0; i < num_devices; i++) {
-@@ -215,6 +279,10 @@ int button_read_device(BDATA)
+@@ -215,6 +282,19 @@ int button_read_device(BDATA)
                      case EV_KEY: {
                          /* map linux event code to rockbox button bitmap */
                          int bmap = button_map(event.code);
 +#ifdef HTC_ERIS
-+                        if (event.value && dark)
++                        if (event.value && eris_locked)
++                        {
++                            if (event.value == 1 && (bmap & (BUTTON_VOL_UP | BUTTON_VOL_DOWN)))
++                                button_queue_post(bmap, 0);     /* past the code that lights the screen */
++                            bmap &= BUTTON_POWER | BUTTON_TOUCH;
++                        }
++                        else if (event.value && dark && (bmap & BUTTON_ERIS_SOFT))
++                        {
 +                            bmap &= ~BUTTON_ERIS_SOFT;
++                            wake = true;
++                        }
 +#endif
  
                          /* event.value == 0x10000 means press
                           * event.value == 0 means release
-@@ -263,6 +331,12 @@ int button_read_device(BDATA)
+@@ -263,6 +343,12 @@ int button_read_device(BDATA)
                          }
                          break;
                      }
@@ -2288,7 +2330,7 @@ index 1c5e2ab..16e7ada 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,9 +389,30 @@ int button_read_device(BDATA)
+@@ -315,9 +401,39 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  
@@ -2313,7 +2355,16 @@ index 1c5e2ab..16e7ada 100644
 +#endif
  
 +#ifdef HTC_ERIS
-+    if (dark)
++    if (_last_touch_state != TOUCHSCREEN_STATE_DOWN)
++        ignore_touch = false;
++    else if (dark && !ignore_touch)
++        ignore_touch = wake = true;
++    if (wake && !eris_locked)
++    {
++        backlight_on();
++        reset_poweroff_timer();
++    }
++    if (dark || ignore_touch)
 +        return button_bitmap;
 +#endif
      if(_last_touch_state == TOUCHSCREEN_STATE_DOWN)
@@ -2388,10 +2439,10 @@ index 0000000..98941e4
 +}
 diff --git a/firmware/target/hosted/hiby/eris/button-target.h b/firmware/target/hosted/hiby/eris/button-target.h
 new file mode 100644
-index 0000000..dce8150
+index 0000000..f0bf572
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/button-target.h
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,68 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -2455,6 +2506,9 @@ index 0000000..dce8150
 +#endif
 +
 +int button_map(int keycode);
++
++/* locked by a tap on the power key: dark until the next tap, only the volume keys work */
++extern volatile bool eris_locked;
 +
 +#endif /* _BUTTON_TARGET_H_ */
 diff --git a/firmware/target/hosted/hiby/eris/erislinux_codec.c b/firmware/target/hosted/hiby/eris/erislinux_codec.c

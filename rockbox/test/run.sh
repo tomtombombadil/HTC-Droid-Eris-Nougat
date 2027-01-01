@@ -42,6 +42,15 @@ key 172; shot 15-home-playing 2
 tap 100 98; shot 16-add-music 2; key 172
 sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
 touch $E/plug; sleep 2; rm $E/plug; sleep 2	# headphones in and out again
+# the lock: a tap on the power key, and then only another one helps; dark by itself: a touch lights the screen and does nothing else
+lock=1; lit() { [ $(head -c 307200 $E/fb.raw | tr -d '\0' | wc -c) -gt 1000 ]; }
+want() { if lit; then is=lit; else is=dark; fi; [ $is = $1 ] || { echo "screen $is, not $1: $2"; lock=0; }; }
+key 172; sleep 1; want lit "before the lock"; key 107; sleep 2; want dark "power tapped"
+tap 100 98; key 158; key 115; ball 1; sleep 2; want dark "locked, touched"
+key 107; sleep 2; want lit "power tapped again"; shot 18-unlocked 0
+sleep 26; want dark "left alone"; tap 100 98; sleep 2; want lit "touched"; shot 19-touched 0
+cmp -s "$OUT/16-add-music.png" "$OUT/19-touched.png" && { echo "the touch that lit the screen also pressed a row"; lock=0; }
+tap 100 98; shot 20-touched-again 2
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
@@ -49,4 +58,5 @@ python3 "$HERE/tones.py" check $E; sound=$?
 route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq | tr "\n" " ")
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
 [ $hung = 1 ] || echo "the screen was never asked to hang"
-[ $alive = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 17 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
+[ $alive = 1 ] && [ $lock = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 20 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
