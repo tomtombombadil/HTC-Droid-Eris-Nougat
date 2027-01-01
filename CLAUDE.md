@@ -103,6 +103,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   a lot, the phone becomes a music player.
 - Graphics chip: node and driver are in from 3bfb307. `boot-gpu.img` switches it on; it needs the library from your own phone, adapted by
   `tools/Convert-ErisGpuLibrary.ps1`, as `/data/eris-gpu/libGLES_qcom.so`. It only joins windows together; apps still draw in software.
+- **The player is called EriSonic** (Tom, 2027-01-01; capital S). Start screen, first page, README.
 - **Music player** (from 53b9b54): `eris-player-boot.img` is the test kernel with sound and `boot/player-init`, which starts Rockbox from
   `eris-player/` on the SD card. `rockbox/` holds the patch and build script (job `rockbox`), based on Rockbox's HiBy R3 Pro II version.
   When Rockbox ends, the phone restarts into recovery; the log is `eris-player/last-log.txt`.
@@ -137,9 +138,8 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - Gaps in the test rig came from the slow disk of the test servers: its files are in memory now, 4 of 4 runs without a gap.
 - **Start animation** (`boot/splash`, filmed on the phone, `logs/splash2`): own program without libraries in the ramdisk, 17 to 19 pictures a second. Starts 3.4 s
   after the kernel, at least 5 s, until the player's first page is ready; a key or a touch skips it (not tried). `/tmp/splash-end` = finish, `/tmp/splash-now` = at once.
-  The name on it is `name.h`, made by `New-SplashName.ps1 -Text ERIS`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
+  The name on it is `name.h`, made by `New-SplashName.ps1 -Text EriSonic -Accent 3`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
   The white screen of about 5 s before it is HTC's bootloader and stays.
-- A pause pressed a few seconds after the start was lost once (song was still loading): open.
 - **On the phone since 2027-01-01 18:24:** `eris-player-boot.img` and player of `64d28d40`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).

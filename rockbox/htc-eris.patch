@@ -565,7 +565,7 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..b72d693
+index 0000000..e693d4f
 --- /dev/null
 +++ b/apps/eris_ui.c
 @@ -0,0 +1,1366 @@
@@ -1120,7 +1120,7 @@ index 0000000..b72d693
 +{
 +    switch (s->id)
 +    {
-+    case S_HOME: return "Eris";
++    case S_HOME: return "EriSonic";
 +    case S_MUSIC: return "Music";
 +    case S_ARTISTS: return "Artists";
 +    case S_ARTIST: return lib_artist(s->arg)->name;

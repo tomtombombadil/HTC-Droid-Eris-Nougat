@@ -192,6 +192,11 @@ static void name(int ms)
 		glint = glint < 0 ? -glint : glint; glint = glint < 24 ? (24 - glint) * 2 : 0;
 		const u8 *b = bg[y + NAME_Y][x + x0];
 		int r = 205 + glint, g = 212 + glint, c = 240 + glint;
+		if (x >= ACCENT_0 && x < ACCENT_1) {		/* one letter in the record's colours */
+			const u8 *h = hue[(y * 4 + 150 - ms / 24) & 255];
+			r = h[0] + 20 + glint; g = h[1] + 40 + glint; c = h[2] + 40 + glint;
+		}
+		r = r > 255 ? 255 : r; g = g > 255 ? 255 : g;
 		fb[y + NAME_Y][x + x0] = pack(x + x0, y + NAME_Y, (b[0] * (255 - a) + r * a) >> 8, (b[1] * (255 - a) + g * a) >> 8, (b[2] * (255 - a) + (c > 255 ? 255 : c) * a) >> 8);
 	}
 }

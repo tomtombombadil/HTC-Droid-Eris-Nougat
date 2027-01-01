@@ -63,7 +63,7 @@ Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test
 - Settings closes itself when you open Developer options, and on one item under Security.
 - The clock starts at midnight on 1 January 1970 and sets itself once Wi-Fi is connected.
 
-## Music player (runs on the phone since 2027-01-01, still a test build)
+## EriSonic, the music player (runs on the phone since 2027-01-01, still a test build)
 Since Android is too slow on this phone, `rockbox/` turns it into a music player instead: the same kernel, no Android, and
 [Rockbox](https://www.rockbox.org) from the SD card, with an interface of its own in the style of an iPod.
 Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
