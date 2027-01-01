@@ -1,0 +1,163 @@
+From 4d2592b2d3e6a1ce31e0287d643092beb5a1a61f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 11:44:00 -0500
+Subject: [PATCH] ARM: msm7x00: suspend: record how far a sleep got, simple
+ sleep by default
+
+With the clock exchange the modem grants the sleep, but the phone does not come back. Leave marks that survive a
+restart, and keep the processor's power on by default until waking works.
+---
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 59 ++++++++++++++++++++++--
+ 1 file changed, 55 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+index 4ee57b9..c5199b9 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_suspend.c
++++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+@@ -9,8 +9,8 @@
+  *         then cuts the power; to wake, it starts the processor at physical address 0, where a jump to cpu_resume
+  *         stands meanwhile (the two words that were there are put back afterwards).
+  *
+- * hero_suspend.mode=1  the above (default)
+- * hero_suspend.mode=0  only wait for a pin or the timer, processor on: for finding out which half fails
++ * hero_suspend.mode=1  the above
++ * hero_suspend.mode=0  (default until the above wakes reliably) only wait for a pin or the timer, processor on: for finding out which half fails
+  * hero_suspend.max_s=N wake after N s at the latest; 0 = no limit
+  */
+ #include <linux/delay.h>
+@@ -73,7 +73,7 @@ struct gpio_smem {
+ 	u32 polarity[6];
+ };
+ 
+-static int mode = 1;
++static int mode;
+ module_param(mode, int, 0644);
+ static unsigned int max_s;
+ module_param(max_s, uint, 0644);
+@@ -123,6 +123,41 @@ module_param_cb(smem, &smem_ops, NULL, 0444);
+ 
+ static void __iomem *reset_vector;
+ 
++/*
++ * How far did it get? Marks in the page between the screen and hero_crumb: they survive a restart, not a battery pull.
++ * Word 0 magic, 1 the last stage, 2 written by the first instructions after the power came back, 3 sleeps begun. The next
++ * start prints them. At 0x100: the few instructions that leave the mark and go on to cpu_resume.
++ */
++#define TRACE_PHYS	0x0079b000
++#define TRACE(off)	((void __iomem *)(HC_IO_SMI + 0x9b000 + (off)))
++#define TRACE_MAGIC	0x48535452
++#define TRACE_WOKE	0x454b4157
++enum { ST_DONE, ST_BEGIN, ST_RUN, ST_RSA, ST_POWER_OFF, ST_BACK, ST_IRQS, ST_MODEM };
++
++static void hs_stage(u32 stage)
++{
++	writel(stage, TRACE(4));
++	readl(TRACE(4));
++}
++
++static void hs_wake_code(u32 resume)
++{
++	static const u32 code[] = {
++		0xe59f0008,	/* ldr r0, [pc, #8]	mark address */
++		0xe59f1008,	/* ldr r1, [pc, #8]	mark */
++		0xe5801000,	/* str r1, [r0] */
++		0xe59ff004,	/* ldr pc, [pc, #4] */
++		TRACE_PHYS + 8, TRACE_WOKE,
++	};
++	int i;
++
++	writel(0, TRACE(8));
++	for (i = 0; i < ARRAY_SIZE(code); i++)
++		writel(code[i], TRACE(0x100 + 4 * i));
++	writel(resume, TRACE(0x100 + 4 * i));
++	readl(TRACE(0x100 + 4 * i));
++}
++
+ /* The caches stay off and empty from here on: whatever is only in them is lost with the power. */
+ static int hs_power_off(unsigned long unused)
+ {
+@@ -152,7 +187,8 @@ static int hs_collapse(void)
+ 		asm volatile("mrc p15, 0, %0, c13, c0, 3" : "=r" (tls));
+ 
+ 	writel(0xe51ff004, reset_vector);	/* ldr pc, [pc, #-4] */
+-	writel(__pa_symbol(cpu_resume_arm), reset_vector + 4);
++	hs_wake_code(__pa_symbol(cpu_resume_arm));
++	writel(TRACE_PHYS + 0x100, reset_vector + 4);
+ 	readl(reset_vector + 4);
+ 	ret = cpu_suspend(0, hs_power_off);
+ 	writel(old0, reset_vector);
+@@ -236,6 +272,9 @@ static int hs_enter(suspend_state_t state)
+ 	last.gpio = -1;
+ 	t0 = 0;
+ 
++	writel(TRACE_MAGIC, TRACE(0));
++	writel(last.tries, TRACE(0xc));
++	hs_stage(ST_BEGIN);
+ 	hero_crumb_wdog_sleep(1);
+ 	for (i = 0; i < 2; i++) {
+ 		en[i] = readl(VIC(VIC_EN0 + 4 * i));
+@@ -263,6 +302,8 @@ static int hs_enter(suspend_state_t state)
+ 
+ 		t0 = hs_modem_clock(slow);
+ 		ret = hs_wait(SMSM_RUN, 0);	/* or the last sleep has not ended well */
++		if (!ret)
++			hs_stage(ST_RUN);
+ 		if (!ret)
+ 			ret = smsm_set_sleep_duration(hs_limit());
+ 		if (ret)
+@@ -271,6 +312,7 @@ static int hs_enter(suspend_state_t state)
+ 		ret = hs_wait(SMSM_RSA, 0);
+ 		if (ret)
+ 			goto out_modem;
++		hs_stage(ST_RSA);
+ 	}
+ 
+ 	/* a key or a message in the last moment? */
+@@ -298,7 +340,9 @@ static int hs_enter(suspend_state_t state)
+ 		writel(1, A11S_PWRDOWN);
+ 		writel(0, A11S_STANDBY_CTL);
+ 		writel(0, A11RAMBACKBIAS);
++		hs_stage(ST_POWER_OFF);
+ 		last.collapsed = hs_collapse();
++		hs_stage(ST_BACK);
+ 	} else {
+ 		if (hs_limit()) {
+ 			writel(0, GPT(8));
+@@ -328,6 +372,7 @@ static int hs_enter(suspend_state_t state)
+ 	for (i = 0; i < 2; i++)
+ 		writel(en[i], VIC(VIC_ENSET0 + 4 * i));
+ 	writel(1, DGT(8));		/* the clock; the tick is set up by its own resume */
++	hs_stage(ST_IRQS);
+ 
+ out_modem:
+ 	if (m) {
+@@ -343,6 +388,7 @@ out_modem:
+ 			last.gpio = readw(&pins->fired[1][0]);
+ 		smsm_change_state(SMSM_STATE_APPS, SMSM_WFPI, SMSM_RUN);
+ 		hs_wait(SMSM_RUN, 0);
++		hs_stage(ST_MODEM);
+ 		/* messages that came meanwhile raised no interrupt here */
+ 		writel(BIT(INT_A9_M2A_0) | BIT(INT_A9_M2A_5), VIC(VIC_SOFTINT0));
+ 	}
+@@ -372,6 +418,7 @@ static int hs_prepare(void)
+ static void hs_finish(void)
+ {
+ 	hero_acpu_sleep(false);
++	hs_stage(ST_DONE);
+ 	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %d pending 0x%x, %u ms\n", mode, last.ret,
+ 		last.collapsed, last.reason, last.gpio, last.pending, (u32)div_u64((u64)last.ticks * 1000, 32768));
+ }
+@@ -387,6 +434,10 @@ static int __init hero_suspend_init(void)
+ {
+ 	if (!of_machine_is_compatible("htc,desirec"))
+ 		return 0;
++	if (readl(TRACE(0)) == TRACE_MAGIC)
++		pr_info("hero_suspend: before this start: sleep %u stopped at stage %u, %s\n", readl(TRACE(0xc)), readl(TRACE(4)),
++			readl(TRACE(8)) == TRACE_WOKE ? "processor was started again" : "processor not started again");
++	writel(0, TRACE(0));
+ 	reset_vector = ioremap(0, PAGE_SIZE);
+ 	if (!reset_vector)
+ 		pr_err("hero_suspend: no access to the reset vector\n");
+-- 
+2.56.1.windows.2
+
