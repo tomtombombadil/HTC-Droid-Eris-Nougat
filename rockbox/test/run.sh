@@ -39,7 +39,8 @@ shot 13-later 3
 touch $E/stall; sleep 3; hung=1; [ -e $E/stall ] && hung=0	# the screen hangs 0.6 s in the middle of a song: nobody may hear that
 key 158; shot 14-mini-player 2
 key 172; shot 15-home-playing 2
-tap 100 98; shot 16-add-music 2; key 172
+page() { head -c 224000 $E/fb.raw | tail -c 172800 | md5sum; }	# the middle of the screen: no battery, no clock
+tap 100 98; shot 16-add-music 2; add=$(page); key 172
 sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
 touch $E/plug; sleep 2; rm $E/plug; sleep 2	# headphones in and out again
 # the lock: a tap on the power key, and then only another one helps; dark by itself: a touch lights the screen and does nothing else
@@ -48,9 +49,10 @@ want() { if lit; then is=lit; else is=dark; fi; [ $is = $1 ] || { echo "screen $
 key 172; sleep 1; want lit "before the lock"; key 107; sleep 2; want dark "power tapped"
 tap 100 98; key 158; key 115; ball 1; sleep 2; want dark "locked, touched"
 key 107; sleep 2; want lit "power tapped again"; shot 18-unlocked 0
-sleep 26; want dark "left alone"; tap 100 98; sleep 2; want lit "touched"; shot 19-touched 0
-cmp -s "$OUT/16-add-music.png" "$OUT/19-touched.png" && { echo "the touch that lit the screen also pressed a row"; lock=0; }
-tap 100 98; shot 20-touched-again 2
+for i in $(seq 90); do lit || break; sleep 1; done; echo "dark by itself after $i s"; want dark "left alone"; sleep 1
+tap 100 98; sleep 2; want lit "touched"; shot 19-touched 0
+[ "$(page)" = "$add" ] && { echo "the touch that lit the screen also pressed a row"; lock=0; }
+tap 100 98; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
