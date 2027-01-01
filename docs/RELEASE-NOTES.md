@@ -78,8 +78,8 @@ Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris
 - The battery charges on USB while the player runs.
 - Waking the screen no longer interrupts the music.
 - **Lock:** a tap on End locks, only another tap unlocks. A screen that went dark by itself also wakes from a touch.
-- **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. Still off by default: the player did not notice the key, and
-  USB stayed silent after a sleep without the cable. Both fixes are being tested. Battery life is not measured yet.
+- **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. On by default since build `feee71e3`.
+  The screen is on 0.7 s after the phone wakes. The longest sleep so far is 27 s, and battery life is not measured yet.
 - **Switching off:** holding End works with the cable out.
 
 **Not done or not proven:** battery life, Wi-Fi transfer, Bluetooth, video.
