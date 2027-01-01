@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* What the music player shows while it starts: the dwarf planet Eris with a record for a ring, its moon Dysnomia, the name
  * (name.h) and a sound wave. No libraries, no pictures: everything is computed when it starts. Runs from the ramdisk about
- * 1.8 s after the kernel and ends when somebody creates /tmp/splash-end; /tmp/splash is there as long as it draws.
+ * 1.5 s after the kernel. /tmp/splash-end asks for the end: it fades out once it has been there for SHOW ms. /tmp/splash-now ends
+ * it at once. /tmp/splash exists as long as it draws.
  *
  * Phone: arm-linux-gnueabi-gcc -Os -marm -march=armv6 -nostdlib -static -ffreestanding splash.c -lgcc -o splash
  * PC:    cc -DPREVIEW splash.c -o preview; preview MILLISECONDS... > raw RGB565 pictures, 320x480 */
 #include "name.h"
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
-enum { W = 320, H = 480, CX = 160, CY = 186, TOP = CY - 78, BOT = CY + 78, NAME_Y = 322, WAVE_Y = 404, WAVE_H = 20 };
+enum { W = 320, H = 480, CX = 160, CY = 186, TOP = CY - 78, BOT = CY + 78, NAME_Y = 322, WAVE_Y = 404, WAVE_H = 20, SHOW = 5000 };
 #define R 57.0f			/* the planet; the record reaches from R1 to R2, the moon runs at RM */
 #define R1 76.0f
 #define R2 138.0f
@@ -185,7 +186,7 @@ static void name(int ms)
 {
 	int x0 = (W - NAME_W) / 2;
 	for (int y = 0; y < NAME_H; y++) for (int x = 0; x < NAME_W; x++) {
-		int a = name_dots[y * NAME_W + x], show = (ms - 250 - x * 2) / 2, glint = ms / 3 - 500 - x - y;
+		int a = name_dots[y * NAME_W + x], show = (ms - 250 - x * 2) / 2, glint = ms % 2400 / 3 - 400 - x - y;
 		if (!a) continue;
 		show = show < 0 ? 0 : show > 255 ? 255 : show; a = a * show >> 8;
 		glint = glint < 0 ? -glint : glint; glint = glint < 24 ? (24 - glint) * 2 : 0;
@@ -236,7 +237,7 @@ static void picture(int ms)
 	ball_dots(out, ms);
 	ring_dots(out, 1, ms);
 	moon(out, ms, 1);
-	if (ms < 3600) name(ms);
+	name(ms);
 	wave(ms);
 }
 
@@ -295,7 +296,7 @@ static void rows(int fd, int y0, int y1) { sys(LSEEK, fd, y0 * W * 2, 0); sys(WR
 
 __attribute__((used)) static void run(void)
 {
-	int fd = sys(OPEN, (long)"/dev/fb0", 1, 0), t0 = now(), ms, frames = 0, prep, whole = 0;
+	int fd = sys(OPEN, (long)"/dev/fb0", 1, 0), t0 = now(), ms, frames = 0, prep, whole = 0, end = 0;
 	long wait[2] = { 0, 0 };
 
 	if (fd < 0) sys(EXIT, 1, 0, 0);
@@ -304,14 +305,17 @@ __attribute__((used)) static void run(void)
 	prep = now() - t0; t0 += prep;
 	do {
 		ms = now() - t0;
+		if (!end && ((ms >= SHOW && !sys(ACCESS, (long)"/tmp/splash-end", 0, 0)) || ms > 40000)) end = ms;
+		if (end && ms - end >= 300) break;
 		if (ms < 500) { background(0, H); picture(ms); dim(ms * 256 / 500); rows(fd, 0, H); }
+		else if (end) { background(0, H); picture(ms); dim(256 - (ms - end) * 256 / 300); rows(fd, 0, H); }
 		else if (!whole) { background(0, H); picture(ms); rows(fd, 0, H); whole = 1; }
-		else { picture(ms); rows(fd, TOP, BOT); if (ms < 3600) rows(fd, NAME_Y, NAME_Y + NAME_H); rows(fd, WAVE_Y - WAVE_H, WAVE_Y + WAVE_H); }
+		else { picture(ms); rows(fd, TOP, BOT); rows(fd, NAME_Y, NAME_Y + NAME_H); rows(fd, WAVE_Y - WAVE_H, WAVE_Y + WAVE_H); }
 		frames++;
 		int used = now() - t0 - ms;
 		wait[1] = (used < 30 ? 40 - used : 10) * 1000000;		/* 25 pictures a second, and always some time for the others */
 		sys(NANOSLEEP, (long)wait, 0, 0);
-	} while (ms < 40000 && sys(ACCESS, (long)"/tmp/splash-end", 0, 0));
+	} while (sys(ACCESS, (long)"/tmp/splash-now", 0, 0));
 	note(prep, frames, ms);
 	sys(UNLINK, (long)"/tmp/splash", 0, 0);
 	sys(EXIT, 0, 0, 0);

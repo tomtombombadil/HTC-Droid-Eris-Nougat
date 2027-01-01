@@ -4,21 +4,20 @@
 # it restarts into recovery.
 B=/bin/busybox
 $B mkdir -p /proc /sys /dev /sd /tmp /sbin /mnt/usb /etc /lib
+$B mount -t proc proc /proc; $B mount -t sysfs sysfs /sys; $B mount -t devtmpfs dev /dev 2>/dev/null; $B mount -t tmpfs -o size=8m tmpfs /tmp
+# the kernel's text console would draw over the animation and the player
+console() { for v in /sys/class/vtconsole/vtcon*; do $B grep -q "frame buffer" $v/name && echo $1 > $v/bind; done; }
+console 0
+# the start animation comes first of all. It draws until the player asks it to stop, or until text has to be read
+/bin/splash &
+splash_end() { echo > /tmp/splash-now; i=0; while [ -e /tmp/splash ] && [ $i -lt 10 ]; do i=$((i + 1)); usleep 100000; done; console 1; }
 for a in sh ln cat ls ps mount umount dmesg stty reboot grep sync mkdir sleep tail head cut echo date free kill dd wc rm sed find df \
 	od md5sum timeout setsid tr uptime cp mv usleep; do $B ln -sf $B /bin/$a; done
 # what Rockbox calls to switch off or restart
 printf '#!/bin/sh\necho "$0" > /tmp/end\nsync\nkill -9 $(cat /tmp/pid)\n' > /sbin/poweroff; $B cp /sbin/poweroff /sbin/reboot; $B chmod 755 /sbin/poweroff /sbin/reboot
 export PATH=/bin:/sbin
-mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null
 mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
-mount -t tmpfs -o size=8m tmpfs /tmp
 mkdir -p /dev/shm
-# the kernel's text console would draw over the animation and the player
-console() { for v in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $v/name && echo $1 > $v/bind; done; }
-console 0
-# the start animation draws until the player asks it to stop, or until text has to be read
-/bin/splash &
-splash_end() { echo > /tmp/splash-end; i=0; while [ -e /tmp/splash ] && [ $i -lt 10 ]; do i=$((i + 1)); usleep 100000; done; console 1; }
 echo 1 > /proc/sys/kernel/panic
 echo 1 > /sys/class/leds/green/brightness 2>/dev/null
 
