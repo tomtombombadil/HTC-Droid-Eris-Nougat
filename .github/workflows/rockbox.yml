@@ -1,0 +1,27 @@
+# The music player (Rockbox) for the SD card. Separate from the kernel and from Android.
+name: rockbox
+on:
+  push:
+    branches: [main]
+    paths: ['rockbox/**', '.github/workflows/rockbox.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rockbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy gcc-arm-linux-gnueabi libc6-dev-armel-cross zip unzip perl qemu-user libncurses-dev
+      - name: Build
+        run: bash rockbox/build.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eris-player
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30

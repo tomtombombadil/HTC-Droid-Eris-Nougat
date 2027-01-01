@@ -42,6 +42,9 @@ make -s -C "$W/bb" $J ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- EXTRA_CFLAGS=-ma
 DTB=arch/arm/boot/dts/qcom/msm7600-desirec.dtb
 python3 "$ROOT/boot/pack_eris.py" "$W/test/arch/arm/boot/zImage" "$W/test/$DTB" "$ROOT/boot/init" "$W/bb/busybox" \
 	"$OUT/eris-test-boot.img" "$BUILD"
+# the music player: same kernel, another init. life=0: no forced restart; the log says which speed the CPU runs at
+python3 "$ROOT/boot/pack_eris.py" "$W/test/arch/arm/boot/zImage" "$W/test/$DTB" "$ROOT/boot/player-init" "$W/bb/busybox" \
+	"$OUT/eris-player-boot.img" "$BUILD" msm7k_audio.enable=1 hero_crumb.life=0 hero_acpu.enable=1
 cp "$W/rel/arch/arm/boot/zImage" "$OUT/zImage"; cp "$W/rel/$DTB" "$OUT/eris.dtb"
 cp "$W/rel/System.map" "$OUT/System.map"; cp "$W/test/System.map" "$OUT/System.map.test"
 cp "$W/rel/.config" "$OUT/config"; cp "$W/modroot"/lib/modules/*/modules.dep "$OUT/"

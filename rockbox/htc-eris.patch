@@ -1,0 +1,693 @@
+diff --git a/firmware/SOURCES b/firmware/SOURCES
+index b11e402..ee8d435 100644
+--- a/firmware/SOURCES
++++ b/firmware/SOURCES
+@@ -176,6 +176,16 @@ target/hosted/hiby/hibylinux_codec.c
+ #endif
+ #endif
+ 
++#if defined(HTC_ERIS) && !defined(SIMULATOR)
++target/hosted/hiby/eris/button-eris.c
++target/hosted/hiby/eris/powermgmt-eris.c
++target/hosted/hiby/eris/usb-eris.c
++target/hosted/hiby/debug-hiby.c
++#ifndef BOOTLOADER
++target/hosted/hiby/eris/erislinux_codec.c
++#endif
++#endif
++
+ #if defined(HIBY_R1) && !defined(SIMULATOR)
+ target/hosted/hiby/usb-hiby-gadget.c
+ target/hosted/hiby/r1/button-r1.c
+@@ -233,7 +243,7 @@ target/hosted/xduoo/xduoolinux_codec.c
+ target/hosted/button-devinput.c
+ #endif
+ 
+-#if defined(HIBY_LINUX) && !defined(HIBY_R3PROII) && !defined(HIBY_R1) && !defined(HIDIZS_AP80MAX) && !defined(SIMULATOR)
++#if defined(HIBY_LINUX) && !defined(HIBY_R3PROII) && !defined(HTC_ERIS) && !defined(HIBY_R1) && !defined(HIDIZS_AP80MAX) && !defined(SIMULATOR)
+ target/hosted/usb-hiby.c
+ #endif
+ 
+diff --git a/firmware/export/audiohw.h b/firmware/export/audiohw.h
+index c003500..4d43ca8 100644
+--- a/firmware/export/audiohw.h
++++ b/firmware/export/audiohw.h
+@@ -247,6 +247,8 @@ struct sound_settings_info
+ #include "echoplayer_codec.h"
+ #elif defined(HAVE_HIBY_LINUX_CODEC)
+ #include "hibylinux_codec.h"
++#elif defined(HAVE_ERIS_LINUX_CODEC)
++#include "erislinux_codec.h"
+ #elif defined(HAVE_TEAKLITE_CODEC)
+ #include "teaklite_codec.h"
+ #endif
+diff --git a/firmware/export/config.h b/firmware/export/config.h
+index 949dd19..b3faa09 100644
+--- a/firmware/export/config.h
++++ b/firmware/export/config.h
+@@ -674,6 +674,8 @@ Lyre prototype 1 */
+ #include "config/3ds.h"
+ #elif defined(HIBY_R3PROII)
+ #include "config/hibyr3proii.h"
++#elif defined(HTC_ERIS)
++#include "config/htceris.h"
+ #elif defined(HIBY_R1)
+ #include "config/hibyr1.h"
+ #elif defined(HIDIZS_AP80MAX)
+diff --git a/firmware/export/config/htceris.h b/firmware/export/config/htceris.h
+new file mode 100644
+index 0000000..014867d
+--- /dev/null
++++ b/firmware/export/config/htceris.h
+@@ -0,0 +1,64 @@
++/*
++ * HTC Droid Eris (desirec, MSM7600) running Linux 7.x from the
++ * HTC-Droid-Eris-Nougat project. No Android underneath.
++ */
++#define MODEL_NUMBER 130
++#define MODEL_NAME   "HTC Droid Eris"
++
++/* the SD card, mounted by the player's init */
++#define PIVOT_ROOT "/sd"
++#define MULTIDRIVE_DIR "/mnt/usb"
++
++#define LCD_WIDTH 320
++#define LCD_HEIGHT 480
++#define LCD_DPI 180
++#define LCD_DEPTH  16
++#define LCD_PIXELFORMAT RGB565
++
++#define HAVE_LCD_SLEEP
++#define LCD_SLEEP_TIMEOUT (2*HZ)
++
++#define CPU_FREQ           528000000
++
++#define HAVE_QUICKSCREEN
++#define HAVE_HOTKEY
++#define NO_BUTTON_LR
++
++#ifndef BOOTLOADER
++#define HAVE_BUTTON_DATA
++#define HAVE_TOUCHSCREEN
++#define HAVE_KBD_POINT_MODE
++#endif
++
++/* same key names as the HiBy R3 Pro II, see button-eris.c */
++#define CONFIG_KEYPAD HIBY_R3PROII_PAD
++#define HAVE_VOLUME_IN_LIST
++
++#define BATTERY_DEV_NAME "battery"
++#define POWER_DEV_NAME "usb"
++#define BATTERY_TYPES_COUNT  1
++#define CONFIG_BATTERY_MEASURE (VOLTAGE_MEASURE|PERCENTAGE_MEASURE)
++#define BATTERY_CAPACITY_DEFAULT 1300
++#define BATTERY_CAPACITY_MIN 1300
++#define BATTERY_CAPACITY_MAX 1300
++#define BATTERY_CAPACITY_INC 0
++
++/* the sound processor mixes and converts; it takes up to 48 kHz */
++#define HAVE_ERIS_LINUX_CODEC
++#define HAVE_SW_TONE_CONTROLS
++#define HAVE_SPEAKER
++#define HW_SAMPR_CAPS SAMPR_CAP_ALL_48
++
++#define BACKLIGHT_ERIS
++#define MIN_BRIGHTNESS_SETTING      5
++#define MAX_BRIGHTNESS_SETTING      255
++#define BRIGHTNESS_STEP             10
++#define DEFAULT_BRIGHTNESS_SETTING  125
++
++#define BOOTFILE_EXT "eris"
++#define BOOTFILE     "rockbox." BOOTFILE_EXT
++
++#include "hibylinux.h"
++
++/* ARM1136 without floating point unit */
++#undef HAVE_FPU
+diff --git a/firmware/export/erislinux_codec.h b/firmware/export/erislinux_codec.h
+new file mode 100644
+index 0000000..4511e5d
+--- /dev/null
++++ b/firmware/export/erislinux_codec.h
+@@ -0,0 +1,8 @@
++#ifndef __ERISLINUX_CODEC__
++#define __ERISLINUX_CODEC__
++
++#define AUDIOHW_CAPS 0
++/* tenths of a dB; starts quiet */
++AUDIOHW_SETTING(VOLUME, "dB", 1, 5, -60*10,  0, -35*10)
++
++#endif /* __ERISLINUX_CODEC__ */
+diff --git a/firmware/target/hosted/backlight-unix.c b/firmware/target/hosted/backlight-unix.c
+index a1b4194..9ddd49b 100644
+--- a/firmware/target/hosted/backlight-unix.c
++++ b/firmware/target/hosted/backlight-unix.c
+@@ -38,6 +38,12 @@ static const char * const sysfs_bl_brightness =
+ 
+ static const char * const sysfs_bl_power =
+     "/sys/class/backlight/backlight/bl_power";
++#elif defined(BACKLIGHT_ERIS)
++static const char * const sysfs_bl_brightness =
++    "/sys/class/backlight/lcd-backlight/brightness";
++
++static const char * const sysfs_bl_power =
++    "/sys/class/graphics/fb0/blank";
+ #elif defined(BACKLIGHT_HIBY)
+ static const char * const sysfs_bl_brightness =
+     "/sys/class/backlight/backlight_pwm0/brightness";
+diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
+index 1c5e2ab..ad2175a 100644
+--- a/firmware/target/hosted/button-devinput.c
++++ b/firmware/target/hosted/button-devinput.c
+@@ -50,7 +50,17 @@
+    * Compute to angular velocity (degrees per second)
+ 
+  */
++#ifdef HTC_ERIS
++#include <sys/ioctl.h>
++#include "lcd.h"
++#include "backlight.h"
++#include "powermgmt.h"
++#define NR_POLL_DESC    8
++/* largest touch position the controller reports, from the driver */
++static int touch_max_x = LCD_WIDTH - 1, touch_max_y = LCD_HEIGHT - 1;
++#else
+ #define NR_POLL_DESC    5
++#endif
+ 
+ static int num_devices = 0;
+ static struct pollfd poll_fds[NR_POLL_DESC];
+@@ -64,6 +74,27 @@ void button_add_input_device(int i)
+     char path[32];
+     snprintf(path, sizeof(path), "/dev/input/event%d", i);
+     fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
++#ifdef HTC_ERIS
++    if (fd >= 0)
++    {
++        char name[32] = "";
++        struct input_absinfo abs;
++        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
++        /* the accelerometer reports ABS_X and ABS_Y too, all the time */
++        if (!strcmp(name, "bma150") || !strcmp(name, "hero-vibrator"))
++        {
++            close(fd);
++            fd = -1;
++        }
++        else
++        {
++            if (!ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &abs) && abs.maximum > 0)
++                touch_max_x = abs.maximum;
++            if (!ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &abs) && abs.maximum > 0)
++                touch_max_y = abs.maximum;
++        }
++    }
++#endif
+     poll_fds[i].fd = fd >= 0 ? fd : -1;
+     if(fd >= 0)
+     {
+@@ -204,6 +235,10 @@ int button_read_device(BDATA)
+     }
+ #endif
+ 
++#ifdef HTC_ERIS
++    int ball = 0;
++#endif
++
+     /* check if there are any events pending and process them */
+     while(poll(poll_fds, num_devices, 0)) {
+         for(int i = 0; i < num_devices; i++) {
+@@ -263,6 +298,12 @@ int button_read_device(BDATA)
+                         }
+                         break;
+                     }
++#ifdef HTC_ERIS
++                    case EV_REL:
++                        if (event.code == REL_Y)
++                            ball += event.value;
++                        break;
++#endif
+ #ifdef HAVE_TOUCHSCREEN
+                     case EV_ABS: {
+                         if (ts_enabled) {
+@@ -315,8 +356,25 @@ int button_read_device(BDATA)
+     }
+ #endif /* HAVE_SCROLLWHEEL */
+ 
++#ifdef HTC_ERIS
++    /* trackball: one list line per step, at most 4 at a time */
++    if (ball)
++    {
++        int steps = MIN(abs(ball), 4);
++        backlight_on();
++        reset_poweroff_timer();
++        while (steps-- > 0)
++            button_queue_post(ball < 0 ? BUTTON_PREV : BUTTON_NEXT, 0);
++    }
++#endif
++
+ #ifdef HAVE_TOUCHSCREEN
++#ifdef HTC_ERIS
++    int touch = touchscreen_to_pixels(_last_x * LCD_WIDTH / (touch_max_x + 1),
++                                      _last_y * LCD_HEIGHT / (touch_max_y + 1), data);
++#else
+     int touch = touchscreen_to_pixels(_last_x, _last_y, data);
++#endif
+ 
+     if(_last_touch_state == TOUCHSCREEN_STATE_DOWN)
+     {
+diff --git a/firmware/target/hosted/hiby/eris/button-eris.c b/firmware/target/hosted/hiby/eris/button-eris.c
+new file mode 100644
+index 0000000..2afad3e
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/button-eris.c
+@@ -0,0 +1,57 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <linux/input.h>
++
++#include "config.h"
++#include "button.h"
++#include "button-target.h"
++#include "backlight.h"
++
++/*
++ * keypad:             volume up and down, green call key
++ * gpio-keys:          red key (power)
++ * desirec-touch-keys: home, menu, back, search
++ * hero-nav:           trackball, its button is BTN_LEFT
++ */
++int button_map(int keycode)
++{
++    switch (keycode)
++    {
++        case KEY_VOLUMEDOWN:
++            return BUTTON_VOL_DOWN;
++        case KEY_VOLUMEUP:
++            return BUTTON_VOL_UP;
++        case BTN_LEFT:
++        case KEY_SEND:
++            return BUTTON_PLAY;
++        case KEY_MENU:
++            return BUTTON_PREV;
++        case KEY_SEARCH:
++            return BUTTON_NEXT;
++        case KEY_BACK:
++        case KEY_END:
++        case KEY_POWER:
++            return BUTTON_POWER;
++        case BTN_TOUCH:
++            return is_backlight_on(true) ? BUTTON_TOUCH : 0;
++        default:
++            return 0;
++    }
++}
+diff --git a/firmware/target/hosted/hiby/eris/button-target.h b/firmware/target/hosted/hiby/eris/button-target.h
+new file mode 100644
+index 0000000..a5edc51
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/button-target.h
+@@ -0,0 +1,60 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Copyright (C) 2025 by Melissa Autumn
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef _BUTTON_TARGET_H_
++#define _BUTTON_TARGET_H_
++
++#include <stdbool.h>
++#include "config.h"
++
++/* Main unit's buttons */
++#define BUTTON_POWER                0x00000001
++#define BUTTON_PREV                 0x00000002
++#define BUTTON_NEXT                 0x00000004
++#define BUTTON_PLAY                 0x00000008
++#define BUTTON_VOL_UP               0x00000010
++#define BUTTON_VOL_DOWN             0x00000020
++#define BUTTON_MAIN                 0x0000003f
++
++#define BUTTON_TOUCH                0x00000040
++
++/* Touchscreen virtual buttons */
++#define BUTTON_TOPLEFT      0x00001000
++#define BUTTON_TOPMIDDLE    0x00002000
++#define BUTTON_TOPRIGHT     0x00004000
++#define BUTTON_MIDLEFT      0x00008000
++#define BUTTON_CENTER       0x00010000
++#define BUTTON_MIDRIGHT     0x00020000
++#define BUTTON_BOTTOMLEFT   0x00040000
++#define BUTTON_BOTTOMMIDDLE 0x00080000
++#define BUTTON_BOTTOMRIGHT  0x00100000
++
++/* Software power-off */
++#define POWEROFF_BUTTON BUTTON_POWER
++#define POWEROFF_COUNT 25
++
++/* For the simulator/sdl plugins/xworld */
++#ifndef BOOTLOADER
++#define BUTTON_LEFT        BUTTON_NEXT
++#define BUTTON_RIGHT       BUTTON_PREV
++#endif
++
++int button_map(int keycode);
++
++#endif /* _BUTTON_TARGET_H_ */
+diff --git a/firmware/target/hosted/hiby/eris/erislinux_codec.c b/firmware/target/hosted/hiby/eris/erislinux_codec.c
+new file mode 100644
+index 0000000..df2a745
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/erislinux_codec.c
+@@ -0,0 +1,100 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <alsa/asoundlib.h>
++
++#include "config.h"
++#include "audiohw.h"
++#include "system.h"
++#include "fixedpoint.h"
++#include "logf.h"
++
++/* "Audio Route" of the msm7k sound card */
++#define ROUTE_SPEAKER 1
++#define ROUTE_HEADSET 2
++
++static snd_ctl_t *ctl;
++static long route = ROUTE_HEADSET;
++
++/* Not alsa-controls.c: that one ends in a panic screen when the modem
++ * refuses a route, here the music should simply go on. */
++static void set_control(const char *name, long value)
++{
++    snd_ctl_elem_value_t *v;
++    int err;
++
++    if (!ctl)
++        return;
++    snd_ctl_elem_value_alloca(&v);
++    snd_ctl_elem_value_set_interface(v, SND_CTL_ELEM_IFACE_MIXER);
++    snd_ctl_elem_value_set_name(v, name);
++    if (!strcmp(name, "Audio Route"))
++        snd_ctl_elem_value_set_enumerated(v, 0, value);
++    else
++        snd_ctl_elem_value_set_integer(v, 0, value);
++    err = snd_ctl_elem_write(ctl, v);
++    if (err < 0)
++        fprintf(stderr, "%s = %ld: %s\n", name, value, snd_strerror(err));
++}
++
++void audiohw_preinit(void)
++{
++    int err = snd_ctl_open(&ctl, "hw:0", 0);
++
++    if (err < 0)
++    {
++        fprintf(stderr, "no sound card: %s\n", snd_strerror(err));
++        ctl = NULL;
++    }
++    set_control("PCM Playback Volume", 0);
++    set_control("Audio Route", route);
++}
++
++void audiohw_postinit(void)
++{
++}
++
++void audiohw_close(void)
++{
++    if (ctl)
++        snd_ctl_close(ctl);
++    ctl = NULL;
++}
++
++void audiohw_set_frequency(int fsel)
++{
++    (void)fsel;
++}
++
++/* 0.1 dB steps to the sound processor's linear 0..8192 */
++void audiohw_set_volume(int vol_l, int vol_r)
++{
++    int vol = MAX(vol_l, vol_r);
++    long gain = 0;
++
++    if (vol > -600)
++        gain = fp_factor(fp_div(vol, 10, 16), 16) >> 3;
++    set_control("PCM Playback Volume", MIN(gain, 8192));
++}
++
++void audiohw_enable_speaker(bool on)
++{
++    route = on ? ROUTE_SPEAKER : ROUTE_HEADSET;
++    set_control("Audio Route", route);
++}
+diff --git a/firmware/target/hosted/hiby/eris/powermgmt-eris.c b/firmware/target/hosted/hiby/eris/powermgmt-eris.c
+new file mode 100644
+index 0000000..9022e04
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/powermgmt-eris.c
+@@ -0,0 +1,36 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include "powermgmt.h"
++#include "power.h"
++
++/* The modem measures the percentage; these are for the voltage display and
++ * the emergency switch-off. Ordinary lithium ion values, not measured. */
++unsigned short battery_level_disksafe = 3500;
++unsigned short battery_level_shutoff = 3400;
++
++unsigned short percent_to_volt_discharge[11] =
++{
++    3400, 3640, 3700, 3740, 3770, 3800, 3850, 3920, 4000, 4080, 4180
++};
++
++unsigned short percent_to_volt_charge[11] =
++{
++    3500, 3740, 3800, 3840, 3870, 3900, 3950, 4020, 4090, 4150, 4200
++};
+diff --git a/firmware/target/hosted/hiby/eris/usb-eris.c b/firmware/target/hosted/hiby/eris/usb-eris.c
+new file mode 100644
+index 0000000..d92263c
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/usb-eris.c
+@@ -0,0 +1,52 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include "config.h"
++#include "disk.h"
++#include "usb.h"
++
++/* The USB port carries a serial shell. The card stays with the player. */
++int usb_detect(void)
++{
++    return USB_EXTRACTED;
++}
++
++void usb_enable(bool on)
++{
++    (void)on;
++}
++
++void usb_set_mode(int mode)
++{
++    (void)mode;
++}
++
++void usb_init_device(void)
++{
++}
++
++int disk_mount_all(void)
++{
++    return 1;
++}
++
++int disk_unmount_all(void)
++{
++    return 1;
++}
+diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
+index 10b379b..3e086b5 100644
+--- a/firmware/target/hosted/pcm-alsa.c
++++ b/firmware/target/hosted/pcm-alsa.c
+@@ -99,7 +99,7 @@ static unsigned int xruns = 0;
+ 
+ static snd_async_handler_t *ahandler = NULL;
+ static pthread_mutex_t pcm_mtx;
+-static long signal_stack[SIGSTKSZ/sizeof(long)];
++static long signal_stack[65536/sizeof(long)] /* SIGSTKSZ is no constant in newer glibc */;
+ 
+ static const char *playback_dev = DEFAULT_PLAYBACK_DEVICE;
+ 
+diff --git a/firmware/target/hosted/system-hosted.c b/firmware/target/hosted/system-hosted.c
+index f03687d..0e72a13 100644
+--- a/firmware/target/hosted/system-hosted.c
++++ b/firmware/target/hosted/system-hosted.c
+@@ -60,8 +60,13 @@ static void sig_handler(int sig, siginfo_t *siginfo, void *context)
+ 
+     /* get context info */
+     ucontext_t *uc = (ucontext_t *)context;
++#ifdef CPU_ARM
++    unsigned long pc = uc->uc_mcontext.arm_pc;
++    unsigned long sp = uc->uc_mcontext.arm_sp;
++#else
+     unsigned long pc = uc->uc_mcontext.pc;
+     unsigned long sp = uc->uc_mcontext.gregs[29];
++#endif
+ 
+     lcd_putsf(0, line++, "%s at %08lx", strsignal(sig), pc);
+ 
+diff --git a/tools/configure b/tools/configure
+index f7bb149..0b36002 100644
+--- a/tools/configure
++++ b/tools/configure
+@@ -671,6 +671,24 @@ arm1176jzlinuxcc () {
+  prefixtools "arm-rockbox-linux-gnueabi-"
+ }
+ 
++eriscc () {
++ GCCOPTS=`echo $CCOPTS | sed -e s/-ffreestanding// -e s/-nostdlib//`
++ GCCOPTS="$GCCOPTS -mcpu=arm1136j-s -marm -mno-unaligned-access -mfloat-abi=soft -fno-pie -fno-stack-protector"
++ GCCOPTIMIZE=''
++ LDOPTS="-lasound -lpthread -lm -ldl -lrt $LDOPTS"
++ GLOBAL_LDOPTS="$GLOBAL_LDOPTS -no-pie -Wl,-z,defs -Wl,-z,noexecstack"
++ SHARED_LDFLAGS="-shared"
++ SHARED_CFLAGS=''
++ endian="little"
++
++ # Include path
++ GCCOPTS="$GCCOPTS  -D_GNU_SOURCE=1 -U_FORTIFY_SOURCE -D_REENTRANT"
++
++ # Set up compiler: the one Debian and Ubuntu ship
++ gccchoice="13"
++ prefixtools "arm-linux-gnueabi-"
++}
++
+ ypr0cc () {
+  arm1176jzlinuxcc
+  app_type="ypr0"
+@@ -4262,6 +4280,27 @@ fi
+     sysfont="20-Terminus"
+     ;;
+ 
++    320|htceris)
++    target_id=130
++    application=yes
++    app_type="hibyos"
++    modelname="htceris"
++    target="HTC_ERIS"
++    memory=32 # of 198 MB
++    eriscc
++    tool="cp "
++    boottool="cp "
++    bmp2rb_mono="$rootdir/tools/bmp2rb -f 0"
++    bmp2rb_native="$rootdir/tools/bmp2rb -f 4"
++    output="rockbox.eris"
++    bootoutput="bootloader.eris"
++    appextra=""
++    plugins=""
++    t_cpu="hosted"
++    t_manufacturer="hiby"
++    t_model="eris"
++    ;;
++
+     301|hibyr1)
+     target_id=124
+     application=yes
+diff --git a/tools/root.make b/tools/root.make
+index d0b314d..49d6280 100644
+--- a/tools/root.make
++++ b/tools/root.make
+@@ -71,7 +71,7 @@ ifeq (,$(findstring checkwps,$(APP_TYPE)))
+       include $(ROOTDIR)/apps/bitmaps/bitmaps.make
+       ifeq (arch_arm,$(ARCH))
+           # some targets don't use the unwarminder because they have the glibc backtrace
+-          ifeq (,$(filter sonynwz,$(APP_TYPE)))
++          ifeq (,$(filter sonynwz hibyos,$(APP_TYPE)))
+             include $(ROOTDIR)/lib/unwarminder/unwarminder.make
+           endif
+       endif

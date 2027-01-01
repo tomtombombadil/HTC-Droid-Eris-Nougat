@@ -1,0 +1,60 @@
+#!/bin/busybox sh
+# Music player system for the Droid Eris. PID 1 of the player boot image: starts Rockbox from the SD card.
+# Nothing on the phone's own flash is mounted or written. When Rockbox ends, the phone restarts into recovery.
+B=/bin/busybox
+$B mkdir -p /proc /sys /dev /sd /tmp /sbin /mnt/usb /etc
+for a in sh cat ls ps mount umount dmesg stty reboot grep sync mkdir sleep tail head cut echo date free kill dd wc rm sed find df \
+	od md5sum timeout setsid tr uptime cp mv; do $B ln -sf $B /bin/$a; done
+# what Rockbox calls to switch off or restart
+printf '#!/bin/sh\necho "$0" > /tmp/end\nsync\nkill -9 $(cat /tmp/pid)\n' > /sbin/poweroff; $B cp /sbin/poweroff /sbin/reboot; $B chmod 755 /sbin/poweroff /sbin/reboot
+export PATH=/bin:/sbin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 2>/dev/null
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+mount -t tmpfs -o size=8m tmpfs /tmp
+mkdir -p /dev/shm
+echo 1 > /proc/sys/kernel/panic
+echo 1 > /sys/class/leds/green/brightness 2>/dev/null
+
+( while :; do [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
+
+T=/dev/tty0
+P=/sd/eris-player
+i=0
+while [ ! -f $P/rockbox ] && [ $i -lt 20 ]; do
+	for d in /dev/mmcblk0p1 /dev/mmcblk0; do
+		[ -b $d ] && mount -t vfat -o noatime,utf8 $d /sd 2>/dev/null && break
+	done
+	i=$((i + 1)); sleep 1
+done
+
+finish() {
+	{ cat /proc/uptime; cat /tmp/player.log; dmesg; } > $P/last-log.txt 2>/dev/null
+	sync; umount /sd 2>/dev/null
+	echo 0 > /sys/class/leds/green/brightness 2>/dev/null
+	/bin/busybox reboot -f
+	while :; do sleep 60; done
+}
+
+if [ ! -f $P/rockbox ]; then
+	echo "  No eris-player folder on the SD card. Restarting in 60 s." > $T
+	sleep 60; finish
+fi
+
+# the sound card registers once the modem answers
+i=0; while [ ! -e /dev/snd/controlC0 ] && [ $i -lt 15 ]; do i=$((i + 1)); sleep 1; done
+
+# the kernel's text console would draw over the player
+for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo 0 > $v/bind; done
+
+export HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_CONFIG_DIR=$P/alsa
+# three starts at most; /tmp/noplayer (from the serial shell) keeps it from starting again
+n=0
+while [ $n -lt 3 ] && [ ! -e /tmp/end ]; do
+	while [ -e /tmp/noplayer ]; do sleep 1; done
+	n=$((n + 1)); echo "start $n at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
+	cd /sd; $P/ld-linux.so.3 --library-path $P/lib $P/rockbox >> /tmp/player.log 2>&1 &
+	echo $! > /tmp/pid; wait $!
+	echo "ended with $? at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
+	sleep 1
+done
+finish

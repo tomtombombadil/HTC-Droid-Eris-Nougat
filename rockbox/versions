@@ -1,0 +1,5 @@
+ROCKBOX_REPO=https://github.com/Rockbox/rockbox
+ROCKBOX_COMMIT=5ea96e8307058cf2e2def311042bda4e81e84b4c
+ALSA_URL=https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/alsa-lib_1.2.11.orig.tar.bz2
+ALSA_URL2=https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.11.tar.bz2
+ALSA_SHA256=9f3f2f69b995f9ad37359072fbc69a3a88bfba081fc83e9be30e14662795bb4d

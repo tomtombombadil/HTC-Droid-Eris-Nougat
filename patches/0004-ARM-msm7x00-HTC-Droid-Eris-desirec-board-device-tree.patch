@@ -588,7 +588,7 @@ new file mode 100644
 index 000000000..e1e7bf09d
 --- /dev/null
 +++ b/arch/arm/configs/desirec_test_defconfig
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,149 @@
 +# CONFIG_LOCALVERSION_AUTO is not set
 +CONFIG_KERNEL_XZ=y
 +# CONFIG_UTS_NS is not set
@@ -732,6 +732,12 @@ index 000000000..e1e7bf09d
 +CONFIG_LEDS_HERO_MICROP=y
 +CONFIG_FB=y
 +CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
++CONFIG_VT_HW_CONSOLE_BINDING=y
++CONFIG_SOUND=y
++CONFIG_SND=y
++# CONFIG_SND_VERBOSE_PROCFS is not set
++# CONFIG_SND_DRIVERS is not set
++CONFIG_SND_MSM7K=y
 diff --git a/arch/arm/mach-msm7x00/Kconfig b/arch/arm/mach-msm7x00/Kconfig
 index 75ee74928..9ee31ad5a 100644
 --- a/arch/arm/mach-msm7x00/Kconfig
