@@ -77,6 +77,11 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   `CONFIG_PAGE_BLOCK_MAX_ORDER=6` (`eris-754768af`, `logs/android7`): pipe 0.46 s, 50 program starts 2.1 > 1.14 s, Settings 14.1/10.5/8.7 s. HTC's kernel in recovery is the reference for such tests.
 - Did not help: compiling Settings (`cmd package compile -m speed`), dropping caches.
 - PROFILING changes all 77 modules: such a build needs its own `system.img` on the card. Any kernel config change can: compare the modules.
+- **Android with modem link + sound + graphics driver fails** (`eris-45ae1f8c` `boot.img`, `logs/android9-link`, 22:44): white screen, never on USB.
+  Three changes at once, against rule 8, so the cause is open. The 32 MB are not it (the test system runs with them). Since then there is one
+  image per change: `boot.img` (link), `boot-sound.img`, `boot-gpu.img`. Try them in that order.
+- **Rescue** (patch 7, unproven): a start that does not last 60 s counts as bad; after three in a row the kernel restarts into recovery by itself
+  (`hero_crumb.rescue=N`, 0 = off). The log line `hero_crumb:` says "bad starts before N". Older images still need Volume Down.
 - Without `hero_crumb.life` Android stays up. The life restart went straight back to Android, not to recovery.
 - **Wi-Fi scan works** (`eris-3b0c7c65`): firmware Rev 4.0.4.3.5 boots, 13 entries in the scan list. **Internet works** (`eris-4148e4dd`, WPA2/CCMP,
   2.4 GHz: address, DNS, HTTPS, clock set from the network). `svc wifi enable` needs `su 0` in the adb shell.

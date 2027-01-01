@@ -15,10 +15,10 @@ PROPS = {
     "ro.hero.hwc_fb565": None, "ro.hero.hwc_fb_buffers": None,
     "ro.hero.oc_max": None, "ro.hero.camera": "0", "hero.ril.autostart": "0",
 }
-# msm7k_audio.enable=1: sound, over the modem link (patch 6). hero_crumb.smsm=9 would turn that link off again.
+# Sound is an extra argument (msm7k_audio.enable=1). hero_crumb.smsm=9 would turn the modem link (patch 6) off again.
 CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero_crumb.wdog=30 "
        "hero_clk.ebi1_min_khz=160000 hero_acpu.oc_khz=691200 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
-       "androidboot.hardware=hero androidboot.selinux=permissive msm7k_audio.enable=1 hero.dir=heroart "
+       "androidboot.hardware=hero androidboot.selinux=permissive hero.dir=heroart "
        "firmware_class.path=/system/etc/firmware eris.build=")
 
 # With msm_hw3d.pool_kb among the extra arguments the graphics chip puts the windows together (HeroNougat's composer).

@@ -1,0 +1,131 @@
+From 760fd8ccd0ce686bbdd7b6aaf0ff50b5aaf497dc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 22:58:11 -0500
+Subject: [PATCH] ARM: msm7x00: hero_crumb: go to recovery after three failed
+ starts
+
+A reset by the modem does not go through our restart chain, and the bootloader then starts the same kernel again and
+again until somebody holds Volume Down. The boot records survive such a reset: count the starts in a row that never
+ran for a minute, and after hero_crumb.rescue (3) of them restart into recovery before doing anything else.
+---
+ arch/arm/mach-msm7x00/hero_crumb.c | 34 +++++++++++++++++++++++++++---
+ include/linux/hero_crumb.h         |  3 ++-
+ 2 files changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm/mach-msm7x00/hero_crumb.c b/arch/arm/mach-msm7x00/hero_crumb.c
+index e98674c..a7a72bd 100644
+--- a/arch/arm/mach-msm7x00/hero_crumb.c
++++ b/arch/arm/mach-msm7x00/hero_crumb.c
+@@ -98,6 +98,8 @@ static int hc_tickchk = 1;
+ static unsigned int hc_stall_s = 30;
+ static unsigned int hc_life_s;	/* hero_crumb.life=N: panic -> restart chain N s after boot (L9, 0 = off) */
+ static int hc_in_chain;
++static unsigned int hc_rescue = IS_ENABLED(CONFIG_MACH_DESIREC_DT) ? 3 : 0;	/* hero_crumb.rescue=N, 0 = off */
++static unsigned int hc_bad;	/* failed starts directly before this one */
+ static unsigned int hc_smsm_apps;	/* hero_crumb.smsm=HEX, 0 = the kernel's own value */
+ 
+ static const char *const hc_names[HC_NSTAGES] = {
+@@ -275,6 +277,8 @@ static void hc_parse(const char *cl)
+ 			hc_tickchk = p[19] != '0';
+ 		} else if (!strncmp(p, "hero_crumb.stall=", 17)) {
+ 			hc_stall_s = hc_parse_u(p + 17, 10, NULL);
++		} else if (!strncmp(p, "hero_crumb.rescue=", 18)) {
++			hc_rescue = hc_parse_u(p + 18, 10, NULL);
+ 		} else if (!strncmp(p, "hero_crumb.life=", 16)) {
+ 			hc_life_s = hc_parse_u(p + 16, 10, NULL);
+ 		} else if (!strncmp(p, "nohz=off", 8) && (p[8] == ' ' || !p[8])) {
+@@ -373,6 +377,15 @@ static void hc_open_slot(void)
+ 		    s->boot_seq > best)
+ 			best = s->boot_seq;
+ 	}
++	/* how many starts in a row before this one never reached HC_FLAG_GOOD? The record survives a reset by
++	 * the modem, which ends in the bootloader starting the same kernel again, for ever. */
++	for (i = 0; i < HC_SLOTS - 1 && best > i; i++) {
++		s = (volatile struct hc_slot *)(base + ((best - i) % HC_SLOTS) * HC_SLOT_SZ);
++		if (s->magic != HC_MAGIC || s->ver != HC_VER || s->boot_seq != best - i ||
++		    s->hdr_crc != hc_crc(s, offsetof(struct hc_slot, hdr_crc)) || (s->flags & HC_FLAG_GOOD))
++			break;
++		hc_bad++;
++	}
+ 	hc_slot_idx = (best + 1) % HC_SLOTS;
+ 	s = (volatile struct hc_slot *)(base + hc_slot_idx * HC_SLOT_SZ);
+ 	for (i = 0; i < HC_SLOT_SZ / 4; i++)
+@@ -387,6 +400,15 @@ static void hc_open_slot(void)
+ 	hc_write_hdr();
+ }
+ 
++/* this start counts as good: up for a minute, or ended by a restart of our own */
++static void hc_mark_good(void)
++{
++	if (hc_state < 1 || hc_state > 2 || (hc_slot->flags & HC_FLAG_GOOD))
++		return;
++	hc_slot->flags |= HC_FLAG_GOOD;
++	hc_write_hdr();
++}
++
+ static int hc_rec_busy;	/* hc_rec writing a record (the FIQ sampler must not interleave) */
+ #define busy hc_rec_busy
+ static void hc_rec(unsigned int stage, u32 arg)
+@@ -567,6 +589,7 @@ void hero_crumb_jump0(void)
+ 	if (hc_in_chain++)	/* a fault inside the chain: go straight to the jump */
+ 		goto jump;
+ 	if (hc_state == 1 || hc_state == 2) {
++		hc_mark_good();
+ 		if (hc_rst_mask & 1)
+ 			hc_rst_pcom();
+ 		if (hc_rst_mask & 2)
+@@ -873,6 +896,8 @@ static DECLARE_DELAYED_WORK(hc_alive_work, hc_alive_fn);
+ static void hc_alive_fn(struct work_struct *w)
+ {
+ 	hc_alive_jif = jiffies | 1;
++	if (time_after(jiffies, (unsigned long)INITIAL_JIFFIES + 60 * HZ))
++		hc_mark_good();
+ 	schedule_delayed_work(&hc_alive_work, HZ);
+ }
+ 
+@@ -996,13 +1021,16 @@ static void __init hc_first(void)
+ 	hc_parse_dtb();
+ 	hc_early_map();
+ 	hc_open_slot();
+-	hc_rec(HC_START_KERNEL, 0);
++	hc_rec(HC_START_KERNEL, hc_bad);
+ 	hc_rec(HC_PMNC, pmnc);
+ 	hc_rec(HC_CCNT, ccnt);
+ 	hc_rec(HC_DTB, __atags_pointer);
+ 	hc_atags();
+ 	if (!(pmnc & 1))
+ 		asm volatile("mcr p15, 0, %0, c15, c12, 0" : : "r" (0x9));
++	/* before anything that could have caused them; the restart reason is recovery */
++	if (hc_rescue && hc_bad >= hc_rescue)
++		hero_crumb_jump0();
+ }
+ 
+ void __ref hero_crumb_arg(unsigned int stage, unsigned int arg)
+@@ -1060,8 +1088,8 @@ static int __init hero_crumb_late(void)
+ 	request_mem_region(HC_PHYS, HC_SIZE, "hero_crumb");
+ 	hero_crumb(HC_LATE_INITCALL);
+ 	hc_alive_fn(NULL);	/* the watchdog now also needs process context to run */
+-	pr_info("hero_crumb: v%d state %d slot %u boot_seq %u recs %u initcalls %u build %s tag %s fail %s:%s wdog %u%s unstick %u\n",
+-		HC_VER, hc_state, hc_slot_idx, hc_slot ? hc_slot->boot_seq : 0, hc_nrec, hc_live_n,
++	pr_info("hero_crumb: v%d state %d slot %u boot_seq %u recs %u initcalls %u bad starts before %u build %s tag %s fail %s:%s wdog %u%s unstick %u\n",
++		HC_VER, hc_state, hc_slot_idx, hc_slot ? hc_slot->boot_seq : 0, hc_nrec, hc_live_n, hc_bad,
+ 		HERO_CRUMB_BUILD, hc_tag[0] ? hc_tag : "-",
+ 		hc_names[hc_fail_stage < HC_NSTAGES ? hc_fail_stage : 0],
+ 		hc_fail_names[hc_fail_type < HCF_N ? hc_fail_type : 0], hc_wdog_secs,
+diff --git a/include/linux/hero_crumb.h b/include/linux/hero_crumb.h
+index b7b53d7..fe1b7df 100644
+--- a/include/linux/hero_crumb.h
++++ b/include/linux/hero_crumb.h
+@@ -148,7 +148,8 @@ enum hero_crumb_timeout {
+ #define HC_PHYS		0x0079c000UL	/* SMI gap between fb and ram_console, see docs/m3-evidence/3a */
+ #define HC_SIZE		0x2000UL	/* v2: 2 pages, 0x0079c000-0x0079dfff */
+ #define HC_VIRT		0xfa09c000UL	/* HC_IO_SMI + (HC_PHYS & 0xfffff): same VA as 2.6.35 and 3.4 */
+-#define HC_VER		2
++#define HC_VER		3
++#define HC_FLAG_GOOD	1	/* hc_slot.flags: this start ran for a minute or restarted on purpose */
+ #define HC_SLOTS	8
+ #define HC_SLOT_SZ	1024
+ #define HC_RECS		56
+-- 
+2.56.1.windows.2
+
