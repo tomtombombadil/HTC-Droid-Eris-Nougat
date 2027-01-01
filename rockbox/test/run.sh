@@ -64,6 +64,13 @@ key 172; sleep 1; echo 0 > $E/ps/usb/online; echo Discharging > $E/ps/battery/st
 key 107; sleep 1; [ $(slept) = 0 ] || { echo "it slept at once"; lock=0; }
 sleep 8; n=$(slept); [ $n -ge 6 ] || { echo "locked, no cable, and it did not sleep twice"; lock=0; }; echo "slept $((n / 3)) times in 8 s"
 want dark "woken by no key"; echo 1 > $E/ps/usb/online; key 107; sleep 2; want lit "power tapped after sleep"
+# the power key ends a deep sleep, and nothing else tells the player: its tap was over too soon
+key 107; sleep 1; echo 0 > $E/ps/usb/online; sleep 5; want dark "asleep"; m=$(slept)
+last() { echo "tries 1 slept 1 ret 0 collapsed 1 exit 0 reason $1 pin $2 pending 0x0 time_ms 9" > $E/last.new; mv $E/last.new $E/last; }
+last 0x4 31; sleep 3; want dark "locked, and another key ended the sleep"; [ $(slept) -gt $m ] || { echo "another key kept it from sleeping"; lock=0; }
+last 0x4 20; sleep 3; want lit "the power key ended the sleep"; last 0x8 -1
+m=$(slept); sleep 3; want lit "3 s after that"; [ $(slept) = $m ] || { echo "it slept with the screen lit"; lock=0; }
+key 107; sleep 1; want dark "locked again"; echo 1 > $E/ps/usb/online; key 107; sleep 2; want lit "unlocked at the end"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 grep "^GAP" "$OUT/player.log"

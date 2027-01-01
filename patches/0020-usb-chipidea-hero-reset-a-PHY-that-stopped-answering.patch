@@ -1,0 +1,63 @@
+From 5fb98392ff9640f1b530be10aa01d218daf00d2c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 14:58:58 -0500
+Subject: [PATCH] usb: chipidea: hero: reset a PHY that stopped answering
+
+On the Droid Eris the ULPI PHY does not answer any more after a deep sleep with the cable out; putting
+the cable back in then goes unnoticed by the PC. Reset controller and PHY once, as probe does, when the
+first ULPI write after a controller reset times out, and try again.
+---
+ drivers/usb/chipidea/ci_hdrc_hero.c | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/chipidea/ci_hdrc_hero.c b/drivers/usb/chipidea/ci_hdrc_hero.c
+index bdc9fa8..32a81f2 100644
+--- a/drivers/usb/chipidea/ci_hdrc_hero.c
++++ b/drivers/usb/chipidea/ci_hdrc_hero.c
+@@ -175,18 +175,41 @@ static int hero_ulpi_write(u32 val, u32 reg)
+ 	return 0;
+ }
+ 
++/* After a deep sleep with the cable really out the PHY can stay silent (Droid Eris): every ULPI access times out and a
++ * cable put back in is not noticed by the PC. Same order as in probe: controller into reset, then the reset pulse. The
++ * controller reset also clears the access that hangs in the viewport. */
++static void hero_phy_reset(void)
++{
++	writel(0, hci->base + USB_USBINTR);
++	writel(2, hci->base + USB_USBCMD);
++	mdelay(10);
++	gpiod_set_value(hci->phy_rst, 1);
++	mdelay(10);
++	gpiod_set_value(hci->phy_rst, 0);
++	mdelay(10);
++}
++
+ static int hero_ci_notify(struct ci_hdrc *ci, unsigned int event)
+ {
+ 	static const u8 seq[] = { 0x40, 0x31, 0x01, 0x0d, 0x01, 0x10 };
+ 	unsigned int i;
++	bool again = false;
+ 
+ 	switch (event) {
+ 	case CI_HDRC_CONTROLLER_RESET_EVENT:
++retry:
+ 		writel(0x01, hci->base + USB_SBUSCFG);		/* INCR4 bursts (vendor 7x00A) */
+ 		writel(0x80000000, hci->base + USB_PORTSC);	/* PTS = ULPI */
+ 		for (i = 0; i < ARRAY_SIZE(seq); i += 2)
+-			if (hero_ulpi_write(seq[i], seq[i + 1]))
+-				return 0;
++			if (hero_ulpi_write(seq[i], seq[i + 1])) {
++				if (again)
++					return 0;
++				again = true;
++				hero_phy_reset();
++				goto retry;
++			}
++		if (again)
++			pr_info("ci_hdrc_hero: the PHY answers again after a reset\n");
+ 		hero_crumb_arg(HC_USB, 4);
+ 		break;
+ 	case CI_HDRC_CONTROLLER_STOPPED_EVENT:
+-- 
+2.56.1.windows.2
+

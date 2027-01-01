@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..c94ce1b
+index 0000000..2d94607
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1344 @@
+@@ -0,0 +1,1358 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -1698,6 +1698,8 @@ index 0000000..c94ce1b
 +}
 +
 +static long sleep_at;       /* when the phone may go to sleep, see idle_sleep() */
++static long woke_until;     /* the power key ended the sleep: what it still reports until then is the same tap */
++static long soon;           /* something woke the screen until then: draw as soon as it is on */
 +
 +static void lock(bool on)
 +{
@@ -1767,12 +1769,20 @@ index 0000000..c94ce1b
 +        return;
 +    status_save(true);
 +    int r = eris_suspend();
-+    if (r > 0)
-+        backlight_on();                 /* does nothing while locked: the power key itself arrives as well */
++    if (r == 2)                         /* the power key: its tap is often over before anybody could see it */
++    {
++        woke_until = current_tick + HZ;
++        lock(false);
++        printf("the power key ended the sleep\n");
++    }
++    else if (r > 0)
++        backlight_on();                 /* does nothing while locked */
 +    failed = r < 0 ? failed + 1 : 0;
 +    if (r >= 0)
 +        reset_poweroff_timer();
-+    sleep_at = current_tick + (r < 0 ? 5 * HZ : HZ);
++    if (r > 0)
++        soon = current_tick + HZ;
++    sleep_at = current_tick + (r < 0 ? 5 : r > 0 && !eris_locked ? 60 : 1) * HZ;
 +}
 +
 +/* load one cover that the screen wants; true if there was one */
@@ -1809,7 +1819,6 @@ index 0000000..c94ce1b
 +    bool was_playing = false, was_lit = true, was_cable = false;
 +    int was_battery = -1;
 +    bool swallow = false;
-+    long soon = current_tick;   /* something woke the screen: draw as soon as it is on */
 +
 +    f_small = font_load(FONT_DIR "/eris-small.fnt");
 +    f_row = font_load(FONT_DIR "/eris-row.fnt");
@@ -1887,6 +1896,11 @@ index 0000000..c94ce1b
 +            finger(d >> 16 & 0xffff, d & 0xffff, b & BUTTON_REL);
 +            continue;
 +        }
++        if ((b & BUTTON_POWER) && TIME_BEFORE(current_tick, woke_until))
++        {
++            swallow = !(b & BUTTON_REL);
++            continue;
++        }
 +        if (eris_locked && (b & BUTTON_POWER))
 +        {
 +            if (b == BUTTON_POWER)
@@ -1961,7 +1975,7 @@ index 0000000..aebd638
 +
 +#endif
 diff --git a/apps/main.c b/apps/main.c
-index a848f30..422bedd 100644
+index a848f30..0c14503 100644
 --- a/apps/main.c
 +++ b/apps/main.c
 @@ -46,6 +46,9 @@
@@ -1984,6 +1998,27 @@ index a848f30..422bedd 100644
      root_menu();
  }
  
+@@ -251,6 +257,12 @@ int main(void)
+ int show_logo_boot( void ) INIT_ATTR;
+ int show_logo_boot( void )
+ {
++#ifdef HTC_ERIS
++    /* a player of its own: dark until its own screen is there. Rockbox is named under Settings > About. */
++    lcd_clear_display();
++    lcd_update();
++    return 0;
++#else
+     unsigned char version[32];
+     int font_h, ver_w;
+     snprintf(version, sizeof(version), "Ver. %s", rbversion);
+@@ -289,6 +301,7 @@ int show_logo_boot( void )
+     sleep(HZ); /* sim is too fast to see logo */
+ #endif
+     return 0;
++#endif /* HTC_ERIS */
+ }
+ 
+ #ifdef HAVE_DIRCACHE
 diff --git a/apps/settings_list.c b/apps/settings_list.c
 index 20b311e..7f4f6dd 100644
 --- a/apps/settings_list.c
@@ -2076,10 +2111,10 @@ index 949dd19..b3faa09 100644
  #elif defined(HIDIZS_AP80MAX)
 diff --git a/firmware/export/config/htceris.h b/firmware/export/config/htceris.h
 new file mode 100644
-index 0000000..b11a3be
+index 0000000..2239978
 --- /dev/null
 +++ b/firmware/export/config/htceris.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +/*
 + * HTC Droid Eris (desirec, MSM7600) running Linux 7.x from the
 + * HTC-Droid-Eris-Nougat project. No Android underneath.
@@ -2114,6 +2149,9 @@ index 0000000..b11a3be
 +/* same key names as the HiBy R3 Pro II, see button-eris.c */
 +#define CONFIG_KEYPAD HIBY_R3PROII_PAD
 +#define HAVE_VOLUME_IN_LIST
++
++/* holding the power key switches off with the cable in, too */
++#define HAVE_POWEROFF_WHILE_CHARGING
 +
 +#define BATTERY_DEV_NAME "battery"
 +#define POWER_DEV_NAME "usb"
@@ -2671,10 +2709,10 @@ index 0000000..9022e04
 +};
 diff --git a/firmware/target/hosted/hiby/eris/usb-eris.c b/firmware/target/hosted/hiby/eris/usb-eris.c
 new file mode 100644
-index 0000000..828380f
+index 0000000..6914499
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/usb-eris.c
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -2745,6 +2783,7 @@ index 0000000..828380f
 +{
 +    char buf[200] = "", *p;
 +    unsigned reason = 0;
++    bool power = false;
 +    int fd = open("/sys/power/state", O_WRONLY), n;
 +
 +    if (fd < 0)
@@ -2764,7 +2803,8 @@ index 0000000..828380f
 +    printf("slept: %s", buf);
 +    if ((p = strstr(buf, "reason 0x")))
 +        reason = strtoul(p + 7, NULL, 16);
-+    return reason & 4 ? 1 : 0;       /* SMSM_WKUP_REASON_GPIO */
++    power = strstr(buf, "pin 20 ");     /* GPIO 20 is the power key */
++    return reason & 4 ? power ? 2 : 1 : 0;      /* SMSM_WKUP_REASON_GPIO */
 +}
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
 index 10b379b..68edc3f 100644
