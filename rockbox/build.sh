@@ -49,6 +49,6 @@ done; [ $bad = 0 ]
 ( cd "$D" && find . -type f | sort | xargs -d '\n' sha256sum > "$OUT/SDCARD-FILES.txt" )
 ( cd "$D" && zip -qr "$OUT/eris-player-sdcard.zip" . )
 ( cd "$OUT" && sha256sum eris-player-sdcard.zip SDCARD-FILES.txt > SHA256SUMS )
-echo "== the player on a stand-in phone"; r=0; bash "$ROOT/rockbox/test/run.sh" "$D" "$W" "$OUT" || { echo 'the player does NOT run'; r=1; }
+echo "== the player on a stand-in phone"; r=0; $T-nm -n rockbox.elf > "$OUT/rockbox.map.txt"; bash "$ROOT/rockbox/test/run.sh" "$D" "$W" "$OUT" || { echo 'the player does NOT run'; r=1; }
 rm -rf "$D"; ls -l "$OUT"; echo "$(grep -c . "$OUT/SDCARD-FILES.txt") files for the card"
 exit $r

@@ -150,6 +150,22 @@ index 0000000..4511e5d
 +AUDIOHW_SETTING(VOLUME, "dB", 1, 5, -60*10,  0, -35*10)
 +
 +#endif /* __ERISLINUX_CODEC__ */
+diff --git a/firmware/panic.c b/firmware/panic.c
+index ef7d2ab..72ac364 100644
+--- a/firmware/panic.c
++++ b/firmware/panic.c
+@@ -94,6 +94,11 @@ void panicf( const char *fmt, ...)
+     vsnprintf( panic_buf, sizeof(panic_buf), fmt, ap );
+     va_end( ap );
+ 
++#ifdef HTC_ERIS
++    /* into the player's log: the screen may not work */
++    fprintf(stderr, "*PANIC* %s\n", panic_buf);
++#endif
++
+     lcd_set_viewport(NULL);
+ 
+     int y = 1;
 diff --git a/firmware/target/hosted/backlight-unix.c b/firmware/target/hosted/backlight-unix.c
 index a1b4194..9ddd49b 100644
 --- a/firmware/target/hosted/backlight-unix.c
@@ -611,10 +627,18 @@ index 10b379b..3e086b5 100644
  static const char *playback_dev = DEFAULT_PLAYBACK_DEVICE;
  
 diff --git a/firmware/target/hosted/system-hosted.c b/firmware/target/hosted/system-hosted.c
-index f03687d..0e72a13 100644
+index f03687d..5a6d53e 100644
 --- a/firmware/target/hosted/system-hosted.c
 +++ b/firmware/target/hosted/system-hosted.c
-@@ -60,8 +60,13 @@ static void sig_handler(int sig, siginfo_t *siginfo, void *context)
+@@ -18,6 +18,7 @@
+  * KIND, either express or implied.
+  *
+  ****************************************************************************/
++#include <stdio.h>
+ #include <unistd.h>
+ #include <signal.h>
+ #include <string.h>
+@@ -60,10 +61,19 @@ static void sig_handler(int sig, siginfo_t *siginfo, void *context)
  
      /* get context info */
      ucontext_t *uc = (ucontext_t *)context;
@@ -627,7 +651,13 @@ index f03687d..0e72a13 100644
 +#endif
  
      lcd_putsf(0, line++, "%s at %08lx", strsignal(sig), pc);
++#ifdef HTC_ERIS
++    fprintf(stderr, "%s at %08lx, address %p, return address %08lx\n", strsignal(sig), pc, siginfo->si_addr,
++            (unsigned long)uc->uc_mcontext.arm_lr);
++#endif
  
+     if(sig == SIGILL || sig == SIGFPE || sig == SIGSEGV || sig == SIGBUS || sig == SIGTRAP) {
+         lcd_putsf(0, line++, "address %p", siginfo->si_addr);
 diff --git a/tools/configure b/tools/configure
 index f7bb149..f91d768 100644
 --- a/tools/configure
