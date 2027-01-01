@@ -8,7 +8,7 @@ echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; 
 head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0; mkfifo $E/event0
 cp "$HERE"/music/* "$D/" 2>/dev/null
 sudo ln -sfn "$D" /sd
-$T-gcc -march=armv6 -marm -mfloat-abi=soft -shared -fPIC -O1 -w -o "$W/shim.so" "$HERE/shim.c" -ldl -lasound || exit 1
+$T-gcc -march=armv6 -marm -mfloat-abi=soft -shared -fPIC -O1 -w -U_FILE_OFFSET_BITS -U_TIME_BITS -o "$W/shim.so" "$HERE/shim.c" -ldl -lasound || exit 1
 qemu-arm -cpu arm1136 -L "$W/root" -E LD_LIBRARY_PATH=/sd/eris-player/lib -E LD_PRELOAD="$W/shim.so" -E HOME=/tmp \
 	-E ALSA_CONFIG_PATH=/sd/eris-player/alsa/alsa.conf -E ALSA_CONFIG_DIR=/sd/eris-player/alsa /sd/eris-player/rockbox > "$OUT/player.log" 2>&1 < /dev/null &
 Q=$!
