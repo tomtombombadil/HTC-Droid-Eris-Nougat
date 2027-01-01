@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..15119a1
+index 0000000..c1821e5
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1297 @@
+@@ -0,0 +1,1300 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -798,6 +798,9 @@ index 0000000..15119a1
 +    now.album_id = s < 0 ? -1 : lib_song(s)->album;
 +    const char *base = strrchr(now.path, '/');
 +    strlcpy(now.title, id3->title && *id3->title ? id3->title : base ? base + 1 : now.path, sizeof(now.title));
++    char *dot = strrchr(now.title, '.');      /* a file name: without its ending, as in the lists */
++    if (dot && !(id3->title && *id3->title))
++        *dot = 0;
 +    strlcpy(now.artist, id3->artist && *id3->artist ? id3->artist : "Unknown artist", sizeof(now.artist));
 +    strlcpy(now.album, id3->album && *id3->album ? id3->album : "", sizeof(now.album));
 +    return true;
@@ -1937,6 +1940,19 @@ index a848f30..422bedd 100644
      root_menu();
  }
  
+diff --git a/apps/settings_list.c b/apps/settings_list.c
+index 20b311e..28b663d 100644
+--- a/apps/settings_list.c
++++ b/apps/settings_list.c
+@@ -468,6 +468,8 @@ static const char graphic_numeric[] = "graphic,numeric";
+ #ifdef HAVE_BACKLIGHT
+ #ifdef SIMULATOR
+ #define DEFAULT_BACKLIGHT_TIMEOUT 0
++#elif defined(HTC_ERIS)
++#define DEFAULT_BACKLIGHT_TIMEOUT 30
+ #else
+ #define DEFAULT_BACKLIGHT_TIMEOUT 15
+ #endif
 diff --git a/firmware/SOURCES b/firmware/SOURCES
 index b11e402..ee8d435 100644
 --- a/firmware/SOURCES

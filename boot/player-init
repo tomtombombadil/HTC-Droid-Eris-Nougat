@@ -57,8 +57,17 @@ export LD_LIBRARY_PATH=$P/lib HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_
 # USB drive: the PC gets the whole card, so nothing here may use it meanwhile. Asked for with a file /tmp/usb and the end of
 # the player. Over when the PC ejects the drive, the cable is pulled or somebody removes /tmp/usb.
 console() { for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo $1 > $v/bind; done; }
+# The PC shall show the Music folder, not what Android and the player keep on the card: mark that as hidden system files. Only names
+# known here, so that a song put in the wrong place stays visible. Nothing is moved or deleted.
+hide_rest() {
+	for f in .android_secure .rockbox Android DCIM LOST.DIR Ringtones clockworkmod download eris-player heroart nandroid \
+		ERIS-TEST-LOG.TXT SDCARD-FILES.txt recovery.log; do
+		[ -e "/sd/$f" ] && $B fatattr +hs "/sd/$f"
+	done 2>> /tmp/player.log
+}
 usb_drive() {
-	cd /; L=$(find /sys/devices -name file | grep lun | head -n 1)
+	cd /; L=$(find /sys/devices -name file 	hide_rest
+| grep lun | head -n 1)
 	sync
 	if [ -z "$L" ] || ! umount /sd; then echo "usb drive: no ($L)" >> /tmp/player.log; return; fi
 	echo /dev/mmcblk0 > $L
