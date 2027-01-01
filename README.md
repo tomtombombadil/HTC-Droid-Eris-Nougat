@@ -4,7 +4,8 @@ A port of [HeroNougat](https://github.com/outhud/heronougat) (Android 7.1.2 on L
 to the Verizon **HTC Droid Eris** (`desirec`).
 
 **Status 2026-12-31: Android 7.1.2 starts on the phone and reaches the home screen.** It is a test build: no sound, camera, battery level
-or graphics chip yet. What works and **how long the first start takes**: [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md). Do not flash anything
+or graphics chip yet. What works and **how long the first start takes**: [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md). Android is very slow on
+this phone, so a **music player** (Rockbox) is being built as the alternative; it has not run on the phone yet. Do not flash anything
 before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
 
 | Folder | What |
@@ -12,6 +13,7 @@ before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
 | `patches/` | The Eris changes to the HeroNougat kernel: touch panel, screen, LEDs, board and memory layout |
 | `boot/` | A small test system that shows whether the kernel works, without Android |
 | `tools/` | PowerShell scripts for the PC the phone is connected to |
+| `rockbox/` | The music player that replaces Android on the phone: patch, build script, and its test on a stand-in phone |
 | `ci/`, `.github/` | The build, which runs on GitHub Actions. Results: Actions > build > newest run > `eris-kernel` |
 | `docs/HARDWARE.md` | What is known about the Eris hardware, and where each fact comes from |
 | `docs/RELEASE-NOTES.md` | What works, what does not, and the measured start-up times |

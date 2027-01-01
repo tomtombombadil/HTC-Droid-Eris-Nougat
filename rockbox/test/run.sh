@@ -5,7 +5,7 @@ set -u
 D=$(readlink -f "$1"); W=$2; OUT=$3/screens; HERE=$(cd "$(dirname "$0")" && pwd); T=arm-linux-gnueabi; E=/tmp/eris
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
-head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0; mkfifo $E/event0
+head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt; mkfifo $E/event0
 python3 "$HERE/tones.py" make "$D/Music" || exit 1
 sudo ln -sfn "$D" /sd
 $T-gcc -march=armv6 -marm -mfloat-abi=soft -shared -fPIC -O1 -w -U_FILE_OFFSET_BITS -U_TIME_BITS -o "$W/shim.so" "$HERE/shim.c" -ldl -lasound || exit 1

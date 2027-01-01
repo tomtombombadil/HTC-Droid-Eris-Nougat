@@ -150,6 +150,7 @@ int snd_pcm_hw_params(snd_pcm_t *p, snd_pcm_hw_params_t *w)
 		snd_pcm_hw_params_get_rate(w, &rate, NULL); snd_pcm_hw_params_get_buffer_size(w, &b); bufsz = b;
 		fprintf(stderr, "sound %u Hz, buffer %ld frames\n", rate, bufsz);
 		st = SND_PCM_STATE_PREPARED; appl = 0;
+		{ char s[60]; int fd = my_open(DIR "rates.txt", O_WRONLY | O_CREAT | O_APPEND, 0644); write(fd, s, snprintf(s, sizeof(s), "%ld %u\n", total, rate)); close(fd); }
 	}
 	return r;
 }

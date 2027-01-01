@@ -106,6 +106,12 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Music player** (from 53b9b54): `eris-player-boot.img` is the test kernel with sound and `boot/player-init`, which starts Rockbox from
   `eris-player/` on the SD card. `rockbox/` holds the patch and build script (job `rockbox`), based on Rockbox's HiBy R3 Pro II version.
   When Rockbox ends, the phone restarts into recovery; the log is `eris-player/last-log.txt`.
+- **The player runs on a stand-in phone** in every `rockbox` build (`rockbox/test/`: ARM emulator, made-up screen, touch, keys, sound card with a clock; pictures in
+  `screens/`). Menus, taps, keys, volume, and WAV/MP3/FLAC/OGG/Opus work there. On the phone: not tried. Two traps: do not start it through
+  `ld-linux.so.3` by hand (it lies in the middle of the player's memory), and `-unsigned` seek distances break with 64-bit file positions (OGG was skipped).
+- Player on the phone: unpack `eris-player-sdcard.zip` into the root of the SD card, music anywhere on it, flash `eris-player-boot.img`.
+- **Next tests, one image each:** `boot.img` of 9210d75a (modem link) > `boot-sound.img` > `boot-gpu.img` (measure speed) > player. The phone was left on
+  the white screen of 45ae1f8c at 22:44 on 2026-12-31 and needs Volume Down through a restart, then Volume Up.
 - In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.
 - **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
   `/dev/kmsg` in recovery; then up to about 90 KB of our log can be read.

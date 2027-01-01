@@ -36,6 +36,12 @@ to check each. Building on GitHub takes about 10 minutes, or 2 when only the And
 | `eris-4148e4dd` | 691 MHz (overclocked by hand) | 11.7 s and 10.7 s (same) |
 | `eris-754768af` | 528 MHz, kernel finds free memory faster | 14.1 s, 10.5 s and 8.7 s (same) |
 
+| `eris-754768af` | 691 MHz, messaging, dialer and carrier settings apps off | 10.9 s, 9.4 s and 8.0 s (same) |
+| `eris-0d0038df` | memory bus kept at its full 160 MHz | 13.4 s, 10.5 s and 11.7 s (same); start complete after 3:36. No real gain |
+
+**Plain verdict of the phone's owner: too slow for daily use.** The Calculator takes about 12 s the first time, and taps get lost while an app is busy.
+The graphics chip is the last thing still to be tried.
+
 **Overclocking:** 576, 614, 653 and 691 MHz each passed one minute of checked work on one phone, with no errors. That does not prove long-term
 stability, and other phones may differ. The clock is 31 % faster at 691 MHz, but the test did only about 19 % more work and Settings opened
 about 9 % sooner. The build starts at 528 MHz; overclocking is off unless you turn it on.
@@ -44,11 +50,31 @@ about 9 % sooner. The build starts at 528 MHz; overclocking is off unless you tu
 Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test kernel also touch, buttons, trackball and the green light.
 
 ### What does not, or is not tested
-- No sound, camera, GPS, phone, mobile data or graphics chip: switched off in this build.
-- Battery level: Android shows a made-up 42 %. The modem link it needs makes the modem reset this phone, so it is off.
+- No sound, camera, GPS, phone, mobile data or graphics chip: switched off in the Android builds that were started.
+- Battery level: Android shows a made-up 42 %, because those builds run without the modem link. **The link itself is solved** (`eris-7e512250`): in
+  the small test system the real level, voltage, temperature and date are right. It has not run under Android yet.
+- **Do not use the `eris-android` images of builds `eris-3bfb307d` to `eris-9159dedc`:** they stop before anything is drawn (white screen). One was
+  tried on the phone. The cause is a memory block with an unsuitable end; it is fixed from `eris-9210d75a` on, checked in an emulator only.
 - Wi-Fi: does not work in the first build that was started. From `eris-3b0c7c65` on **it works**: joined a WPA2 network (2.4 GHz only) and reached the
   internet about 12 s after Connect was tapped, HTTPS included. Long use is not tested yet. It needs HTC's
   `Fw1251r1c.bin` from your own phone in `heroart/vendor-raw/` on the SD card.
-- The battery does not charge while this kernel runs, even on USB. Charge it in recovery or in the old Android.
+- The battery does not charge while the Android builds run, even on USB. Charge it in recovery or in the old Android. With the modem link it
+  charges (418 mA measured on USB in the test system).
 - Settings closes itself when you open Developer options, and on one item under Security.
 - The clock starts at midnight on 1 January 1970 and sets itself once Wi-Fi is connected.
+
+## Music player (in the works, not yet started on the phone)
+Since Android is too slow on this phone, `rockbox/` turns it into a music player instead: the same kernel, no Android, and
+[Rockbox](https://www.rockbox.org) from the SD card. Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
+
+**Tested on a stand-in only** (an ARM emulator with a made-up screen, touch panel, keys and sound card, in every build): menus draw properly at 320x480, taps and
+keys work, volume changes, and WAV, MP3, FLAC, OGG and Opus files play one after the other without gaps.
+**Not known yet:** whether the real screen, touch panel, keys and sound work with it, how long the battery lasts, and how fast it feels. Bluetooth is not started.
+
+| Key | In the player |
+|---|---|
+| Touch | choose an entry |
+| Call key, trackball click | choose, play, pause |
+| Menu / Search, trackball roll | previous / next |
+| Back, End | back |
+| Volume keys | volume |
