@@ -1,4 +1,4 @@
-From ea5c51b80f3a406b047e5413f8ce8b7514c63e1d Mon Sep 17 00:00:00 2001
+From 0d8c203b28df2f9041247a7c63471004730a44e8 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 09:01:38 -0500
 Subject: [PATCH] ARM: msm7x00: suspend to RAM with the processor switched off
@@ -9,11 +9,11 @@ for echo mem > /sys/power/state. Keys on pins, messages from the modem and a tim
  arch/arm/configs/desirec_test_defconfig  |   3 +-
  arch/arm/mach-msm7x00/Kconfig            |  10 +
  arch/arm/mach-msm7x00/Makefile           |   1 +
- arch/arm/mach-msm7x00/acpuclock-hero.c   |  14 ++
+ arch/arm/mach-msm7x00/acpuclock-hero.c   |  14 +
  arch/arm/mach-msm7x00/gpio-msm7x00.c     |  52 +++-
  arch/arm/mach-msm7x00/hero_crumb.c       |  13 +
- arch/arm/mach-msm7x00/smd/hero_suspend.c | 307 +++++++++++++++++++++++
- 7 files changed, 398 insertions(+), 2 deletions(-)
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 326 +++++++++++++++++++++++
+ 7 files changed, 417 insertions(+), 2 deletions(-)
  create mode 100644 arch/arm/mach-msm7x00/smd/hero_suspend.c
 
 diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
@@ -180,10 +180,10 @@ index a7a72bd..e762323 100644
   * loads its number into r0 and goes to hc_vec_common (exception mode: lr, spsr), which switches to
 diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
 new file mode 100644
-index 0000000..3202dc5
+index 0000000..612beaa
 --- /dev/null
 +++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,326 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * MSM7x00A suspend to RAM with the apps processor switched off ("power collapse").
@@ -204,6 +204,7 @@ index 0000000..3202dc5
 +#include <linux/init.h>
 +#include <linux/io.h>
 +#include <linux/math64.h>
++#include <linux/minmax.h>
 +#include <linux/module.h>
 +#include <linux/of.h>
 +#include <linux/suspend.h>
@@ -261,6 +262,24 @@ index 0000000..3202dc5
 +module_param(mode, int, 0644);
 +static unsigned int max_s;
 +module_param(max_s, uint, 0644);
++
++/* the clock driver: time until its next alarm, 0 = none (units of 1/32768 s here) */
++#define HS_MAX_TICKS	0x6ddd000	/* HTC: never ask the modem for more, 3515 s */
++static u32 alarm_ticks;
++void msm_pm_set_max_sleep_time(int64_t ns);
++void msm_pm_set_max_sleep_time(int64_t ns)
++{
++	u64 t = ns > 0 ? div_u64(ns, NSEC_PER_SEC / 32768) : 0;
++
++	alarm_ticks = min_t(u64, t, HS_MAX_TICKS);
++}
++
++static u32 hs_limit(void)
++{
++	u32 t = min_t(u32, max_s, HS_MAX_TICKS / 32768) * 32768;
++
++	return min_not_zero(t, alarm_ticks);
++}
 +
 +/* what happened last time: cat /sys/module/hero_suspend/parameters/last */
 +static struct { unsigned int tries, slept; int ret, collapsed; u32 reason, gpio, pending, ticks; } last;
@@ -372,7 +391,7 @@ index 0000000..3202dc5
 +
 +		ret = hs_wait(SMSM_RUN, 0);	/* or the last sleep has not ended well */
 +		if (!ret)
-+			ret = smsm_set_sleep_duration(max_s * 32768);
++			ret = smsm_set_sleep_duration(hs_limit());
 +		if (ret)
 +			goto out_pins;
 +		smsm_change_state(SMSM_STATE_APPS, SMSM_RUN, SMSM_PWRC_SUSPEND);
@@ -408,10 +427,10 @@ index 0000000..3202dc5
 +		writel(0, A11RAMBACKBIAS);
 +		last.collapsed = hs_collapse();
 +	} else {
-+		if (max_s) {
++		if (hs_limit()) {
 +			writel(0, GPT(8));
 +			writel(0, GPT(0xc));
-+			writel(max_s * 32768, GPT(0));
++			writel(hs_limit(), GPT(0));
 +			writel(1, GPT(8));
 +			writel(BIT(INT_GPT), VIC(VIC_CLEAR0));
 +			writel(BIT(INT_GPT), VIC(VIC_ENSET0));
