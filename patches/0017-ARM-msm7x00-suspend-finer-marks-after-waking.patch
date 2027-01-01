@@ -1,0 +1,76 @@
+From 6d05ecf2cc517123afa2dcaed24058d18e093caf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 12:30:49 -0500
+Subject: [PATCH] ARM: msm7x00: suspend: finer marks after waking
+
+The processor is started again and the modem is done; the phone stops somewhere between there and the devices.
+---
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+index c5199b9..95120b1 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_suspend.c
++++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+@@ -132,7 +132,8 @@ static void __iomem *reset_vector;
+ #define TRACE(off)	((void __iomem *)(HC_IO_SMI + 0x9b000 + (off)))
+ #define TRACE_MAGIC	0x48535452
+ #define TRACE_WOKE	0x454b4157
+-enum { ST_DONE, ST_BEGIN, ST_RUN, ST_RSA, ST_POWER_OFF, ST_BACK, ST_IRQS, ST_MODEM };
++enum { ST_DONE, ST_BEGIN, ST_RUN, ST_RSA, ST_POWER_OFF, ST_BACK, ST_IRQS, ST_MODEM, ST_PINS, ST_WATCHDOG, ST_CLOCK,
++	ST_IRQ_ON, ST_DEVICES, ST_SPEED };
+ 
+ static void hs_stage(u32 stage)
+ {
+@@ -394,11 +395,13 @@ out_modem:
+ 	}
+ out_pins:
+ 	pin = hero_gpio_exit_sleep();
++	hs_stage(ST_PINS);
+ 	if (last.gpio < 0)
+ 		last.gpio = pin;
+ 	if (last.gpio >= 0)
+ 		last.reason |= SMSM_WKUP_REASON_GPIO;
+ 	hero_crumb_wdog_sleep(0);
++	hs_stage(ST_WATCHDOG);
+ 	if (t0) {
+ 		u32 t1 = hs_modem_clock(slow);
+ 
+@@ -407,9 +410,16 @@ out_pins:
+ 	last.ret = ret;
+ 	if (!ret)
+ 		last.slept++;
++	hs_stage(ST_CLOCK);
+ 	return ret;
+ }
+ 
++/* clocks and interrupts are on again, devices not yet */
++static void hs_wake(void)
++{
++	hs_stage(ST_IRQ_ON);
++}
++
+ static int hs_prepare(void)
+ {
+ 	return hero_acpu_sleep(true);
+@@ -417,7 +427,9 @@ static int hs_prepare(void)
+ 
+ static void hs_finish(void)
+ {
++	hs_stage(ST_DEVICES);
+ 	hero_acpu_sleep(false);
++	hs_stage(ST_SPEED);
+ 	hs_stage(ST_DONE);
+ 	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %d pending 0x%x, %u ms\n", mode, last.ret,
+ 		last.collapsed, last.reason, last.gpio, last.pending, (u32)div_u64((u64)last.ticks * 1000, 32768));
+@@ -427,6 +439,7 @@ static const struct platform_suspend_ops hs_ops = {
+ 	.valid		= suspend_valid_only_mem,
+ 	.prepare	= hs_prepare,
+ 	.enter		= hs_enter,
++	.wake		= hs_wake,
+ 	.finish		= hs_finish,
+ };
+ 
+-- 
+2.56.1.windows.2
+
