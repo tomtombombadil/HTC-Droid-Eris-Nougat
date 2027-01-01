@@ -78,6 +78,7 @@ int my_ioctl(int fd, unsigned long req, ...)
 	}
 	if (fd >= 0 && fd == ev) {
 		if (_IOC_NR(req) == 0x06) { strcpy(arg, "touch and keys"); return 0; }
+		if (_IOC_NR(req) == 0x20 + EV_SW) { memset(arg, 0, _IOC_SIZE(req)); *(unsigned char *)arg = 1 << SW_HEADPHONE_INSERT; return 0; }
 		if (_IOC_NR(req) == 0x1b) {	/* switches: headphones are in while the file exists */
 			memset(arg, 0, _IOC_SIZE(req));
 			if (!access(DIR "plug", F_OK))

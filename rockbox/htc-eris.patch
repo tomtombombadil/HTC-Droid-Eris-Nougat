@@ -2150,10 +2150,10 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..620b0c5 100644
+index 1c5e2ab..16e7ada 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
-@@ -50,7 +50,17 @@
+@@ -50,7 +50,18 @@
     * Compute to angular velocity (degrees per second)
  
   */
@@ -2165,13 +2165,14 @@ index 1c5e2ab..620b0c5 100644
 +#define NR_POLL_DESC    8
 +/* largest touch position the controller reports, from the driver */
 +static int touch_max_x = LCD_WIDTH - 1, touch_max_y = LCD_HEIGHT - 1;
++static int switch_dev = -1;         /* the input device that knows about the headphone plug */
 +#else
  #define NR_POLL_DESC    5
 +#endif
  
  static int num_devices = 0;
  static struct pollfd poll_fds[NR_POLL_DESC];
-@@ -64,6 +74,27 @@ void button_add_input_device(int i)
+@@ -64,6 +75,30 @@ void button_add_input_device(int i)
      char path[32];
      snprintf(path, sizeof(path), "/dev/input/event%d", i);
      fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
@@ -2180,6 +2181,7 @@ index 1c5e2ab..620b0c5 100644
 +    {
 +        char name[32] = "";
 +        struct input_absinfo abs;
++        unsigned long switches = 0;
 +        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
 +        /* the accelerometer reports ABS_X and ABS_Y too, all the time */
 +        if (!strcmp(name, "bma150") || !strcmp(name, "hero-vibrator"))
@@ -2193,35 +2195,48 @@ index 1c5e2ab..620b0c5 100644
 +                touch_max_x = abs.maximum;
 +            if (!ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &abs) && abs.maximum > 0)
 +                touch_max_y = abs.maximum;
++            if (ioctl(fd, EVIOCGBIT(EV_SW, sizeof(switches)), &switches) >= 0 && (switches & (1ul << SW_HEADPHONE_INSERT)))
++                switch_dev = i;
 +        }
 +    }
 +#endif
      poll_fds[i].fd = fd >= 0 ? fd : -1;
      if(fd >= 0)
      {
-@@ -83,6 +114,21 @@ void button_init_device(void)
+@@ -83,11 +118,32 @@ void button_init_device(void)
      }
  }
  
 +#ifdef HTC_ERIS
-+/* the 3.5 mm socket is a switch of the gpio-keys device */
++/* The 3.5 mm socket is a switch of the gpio-keys device. Asked for 100 times a second: look four times, and only there. */
 +bool headphones_inserted(void)
 +{
-+    for (int i = 0; i < num_devices; i++)
-+    {
-+        unsigned long sw = 0;
-+        if (poll_fds[i].fd >= 0 && ioctl(poll_fds[i].fd, EVIOCGSW(sizeof(sw)), &sw) >= 0 &&
-+            (sw & (1ul << SW_HEADPHONE_INSERT)))
-+            return true;
-+    }
-+    return false;
++    static bool in;
++    static long next;
++    unsigned long sw = 0;
++
++    if (switch_dev < 0 || TIME_BEFORE(current_tick, next))
++        return in;
++    next = current_tick + HZ / 4;
++    if (ioctl(poll_fds[switch_dev].fd, EVIOCGSW(sizeof(sw)), &sw) >= 0)
++        in = sw & (1ul << SW_HEADPHONE_INSERT);
++    return in;
 +}
 +#endif
 +
  void button_remove_input_device(int i)
  {
      int fd = poll_fds[i].fd;
-@@ -186,6 +232,10 @@ int button_read_device(BDATA)
+     if (fd < 0)
+         return;
++#ifdef HTC_ERIS
++    if (switch_dev == i)
++        switch_dev = -1;
++#endif
+ 
+     if (i == num_devices - 1)
+         num_devices = i;
+@@ -186,6 +242,10 @@ int button_read_device(BDATA)
  {
      static int button_bitmap = 0;
      struct input_event event;
@@ -2232,7 +2247,7 @@ index 1c5e2ab..620b0c5 100644
  
  #if defined(HAVE_BUTTON_DATA) && !defined(HAVE_TOUCHSCREEN)
      (void)data;
-@@ -204,6 +254,10 @@ int button_read_device(BDATA)
+@@ -204,6 +264,10 @@ int button_read_device(BDATA)
      }
  #endif
  
@@ -2243,7 +2258,7 @@ index 1c5e2ab..620b0c5 100644
      /* check if there are any events pending and process them */
      while(poll(poll_fds, num_devices, 0)) {
          for(int i = 0; i < num_devices; i++) {
-@@ -215,6 +269,10 @@ int button_read_device(BDATA)
+@@ -215,6 +279,10 @@ int button_read_device(BDATA)
                      case EV_KEY: {
                          /* map linux event code to rockbox button bitmap */
                          int bmap = button_map(event.code);
@@ -2254,7 +2269,7 @@ index 1c5e2ab..620b0c5 100644
  
                          /* event.value == 0x10000 means press
                           * event.value == 0 means release
-@@ -263,6 +321,12 @@ int button_read_device(BDATA)
+@@ -263,6 +331,12 @@ int button_read_device(BDATA)
                          }
                          break;
                      }
@@ -2267,7 +2282,7 @@ index 1c5e2ab..620b0c5 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,9 +379,30 @@ int button_read_device(BDATA)
+@@ -315,9 +389,30 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  
