@@ -41,8 +41,11 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   RAM parts are used, text on the screen, touch panel, MicroP, accelerometer and the USB serial port (COM4) are found, log readable.
   Failed: a hard reset without panic text about 2.1 to 2.4 s after start, in a loop.
 - **Cause of the resets: the modem.** It resets the phone about 1.2 s after our kernel announces itself with RPCINIT and RUN
-  (`smd.c`, `smd_core_init`). `hero_crumb.smsm=9` (announce INIT and SMDINIT only) stops it. Why the modem objects is not known yet;
-  battery, vibrator and clock use that RPC link, so this is a workaround.
+  (`smd.c`, `smd_core_init`). `hero_crumb.smsm=9` (announce INIT and SMDINIT only) was the workaround up to build 3bfb307.
+  **Solved** (patch 6, `eris-7e512250`, `logs/testboot9`): the Eris modem (AMSS 4410) keeps the buffer of each channel in its own shared
+  memory item, the Hero's code expected one big item, so the RPC channel we had announced never opened. With patch 6 the full
+  announcement is fine: no reset in 180 s, **battery 61 %, 3894 mV, 24.5 C, charging with 418 mA**, clock gives the right date.
+  The modem also swaps two voltage fields compared with the Hero's.
 - Test boots 2 to 4 are image 1 with a changed header or device tree, made on the PC (`out\eris-test*.img`), changes added up:
   2 = both card controllers off (loops), 3 = + `hero_clk.off_unused=0 initcall_debug ignore_loglevel` (loops),
   **4 = + `hero_crumb.smsm=9`: stays up.** `/init` runs, green light on, touch and buttons change the screen (seen by Tom).
@@ -80,14 +83,21 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - Starting any `app_process` command (`am`, `input`, `svc`) takes seconds: allow for that in scripts, and read times from `logcat -b events`.
 - **Wi-Fi: the pins were the cause.** With them set (`testboot7`) the kernel finds the WL1251, and Android has `wlan0`. Firmware:
   `heroart/vendor-raw/Fw1251r1c.bin` on the SD card, same file as the Hero's.
-- The battery does not charge in our kernel (100 to 89 % in about 75 minutes on USB): charging needs the modem link. Charge in recovery or MR6.
+- Kernels before patch 6 do not charge the battery (100 to 89 % in about 75 minutes on USB). Recovery charges slowly: about 1 % in 5 minutes.
 - Settings > Developer options crashes (no USB service in this Android), and so does an item under Security (no certificate installer).
 - A blank screen after the start can simply be Android's 1-minute screen timeout (`dumpsys power`: Asleep). `screencap` gave empty files.
 - `hero_mddi` is a module in the release kernel, so its switches on the kernel command line have no effect there (`panel_power_off` was 1).
   They belong on the `insmod` line in `hero-modules.rc`.
 - `hero_crumb.life=2400` restarts Android after 40 minutes even when all is well. Remove it once starts are reliable.
-- Memory idea: 0x25800000-0x27ffffff (40 MB, HTC's GPU, video and camera memory) is not given to Linux. Try it once Android runs.
-- Battery: with `smsm=9` the RPC link never opens, so `/sys/class/power_supply` is empty.
+- Memory: patch 4 gives Linux 32 MB more on two-chip phones (0x26000000 on, from build 3bfb307). Not yet seen running in Android.
+- **Memory bus kept at 160 MHz** (`eris-0d0038df`, `logs/android8`): no real gain. Settings 13.4/10.5/11.7 s, Calculator 5.8/6.5 s.
+- **Tom's verdict on Android's speed: unusable** (Calculator about 12 s on first opening, taps get lost). If the graphics chip does not change that
+  a lot, the phone becomes a music player.
+- Graphics chip: node and driver are in from 3bfb307. `boot-gpu.img` switches it on; it needs the library from your own phone, adapted by
+  `tools/Convert-ErisGpuLibrary.ps1`, as `/data/eris-gpu/libGLES_qcom.so`. It only joins windows together; apps still draw in software.
+- **Music player** (from 53b9b54): `eris-player-boot.img` is the test kernel with sound and `boot/player-init`, which starts Rockbox from
+  `eris-player/` on the SD card. `rockbox/` holds the patch and build script (job `rockbox`), based on Rockbox's HiBy R3 Pro II version.
+  When Rockbox ends, the phone restarts into recovery; the log is `eris-player/last-log.txt`.
 - In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.
 - **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
   `/dev/kmsg` in recovery; then up to about 90 KB of our log can be read.

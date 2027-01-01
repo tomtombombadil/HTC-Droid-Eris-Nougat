@@ -15,8 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy gcc-arm-linux-gnueabi libc6-dev-armel-cross zip unzip perl qemu-user libncurses-dev
+          # a stuck package server once held a run up for more than ten minutes
+          A='-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=60'
+          timeout 180 sudo apt-get $A update -q || true
+          timeout 400 sudo apt-get $A install -qy --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross zip unzip perl qemu-user libncurses-dev
       - name: Build
         run: bash rockbox/build.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4

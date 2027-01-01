@@ -48,6 +48,7 @@ bad=0; for f in "$P/rockbox" "$P"/lib/* "$D"/.rockbox/codecs/*; do
 done; [ $bad = 0 ]
 echo "-- it must at least load here"
 if command -v qemu-arm >/dev/null; then qemu-arm -cpu arm1136 "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox"; fi
-( cd "$D" && find . -type f | sort | xargs -d '\n' sha256sum > "$OUT/SHA256SUMS" )
+( cd "$D" && find . -type f | sort | xargs -d '\n' sha256sum > "$OUT/SDCARD-FILES.txt" )
 ( cd "$D" && zip -qr "$OUT/eris-player-sdcard.zip" . )
-rm -rf "$D"; ls -l "$OUT"; grep -c . "$OUT/SHA256SUMS"
+( cd "$OUT" && sha256sum eris-player-sdcard.zip SDCARD-FILES.txt > SHA256SUMS )
+rm -rf "$D"; ls -l "$OUT"; echo "$(grep -c . "$OUT/SDCARD-FILES.txt") files for the card"
