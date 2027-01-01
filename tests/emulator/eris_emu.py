@@ -20,6 +20,11 @@ if MONO is not None: tags+=tag(0x4d534d76,MONO)
 c=cmd+b' androidboot.serialno=HT9EMU androidboot.baseband=2.42.01.04.27\0'; c+=b'\0'*(-len(c)%4)
 tags+=struct.pack('<II',2+len(c)//4,0x54410009)+c+struct.pack('<II',0,0)
 uc.mem_write(ta,tags)
+# EMU_BAD=N: the boot records (hero_crumb.h) of N starts in a row that never got anywhere, as the modem's resets leave them
+import os, zlib
+for i in range(int(os.environ.get('EMU_BAD','0'))):
+    seq=41+i; r=struct.pack('<4I',0x42524348,3,seq,0)+b'emulated bad start'.ljust(64,b'\0')+b'\0'*16+struct.pack('<3I',0,0,0)
+    uc.mem_write(0x79c000+(seq%8)*1024,(r+struct.pack('<I',zlib.crc32(r))).ljust(1024,b'\0'))
 S=0x1f00000; uc.mem_write(S+0x14,struct.pack('<I',1))
 def smem_item(i,off,data): uc.mem_write(S+208+i*16,struct.pack('<4I',1,off,len(data),0)); uc.mem_write(S+off,data)
 smem_item(85,0x23d8,struct.pack('<8I',0,0,0,0x129,0,0,0,0)); smem_item(13,0x3000,b'\0'*2048)
@@ -169,6 +174,11 @@ while time.time()-t0<LIMIT and not stop[0]:
     if not patched[0] and pc>=0xc0008000 and pc<0xc1000000:
         patched[0]=1
         for a in WFI: uc.mem_write(a-0xc0000000+0x11200000,struct.pack('<I',0xe1a00000))
+        if not SYM:     # no vmlinux at hand: find the cycle counter reads in memory
+            code=bytes(uc.mem_read(0x11208000,0xa00000))
+            for i in range(0,len(code),4):
+                x=struct.unpack_from('<I',code,i)[0]
+                if x&0xffff0fff==0xee1f0f3c: CC.append((0xc0008000+i,x))
         for a,ins in CC: uc.mem_write(a-0xc0000000+0x11200000,struct.pack('<I',0xee160f50|(ins&0xf000)))
     if patched[0]: cpwr(6,0,0,2,int(t_ns[0]*8.25e6/1e9)&0x7fffffff)
     try: uc.emu_start(pc,0xfffffffc,timeout=3000)
