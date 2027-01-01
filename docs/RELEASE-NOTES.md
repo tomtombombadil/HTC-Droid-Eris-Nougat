@@ -63,18 +63,27 @@ Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test
 - Settings closes itself when you open Developer options, and on one item under Security.
 - The clock starts at midnight on 1 January 1970 and sets itself once Wi-Fi is connected.
 
-## Music player (in the works, not yet started on the phone)
+## Music player (runs on the phone since 2027-01-01, still a test build)
 Since Android is too slow on this phone, `rockbox/` turns it into a music player instead: the same kernel, no Android, and
-[Rockbox](https://www.rockbox.org) from the SD card. Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
+[Rockbox](https://www.rockbox.org) from the SD card, with an interface of its own in the style of an iPod.
+Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
 
-**Tested on a stand-in only** (an ARM emulator with a made-up screen, touch panel, keys and sound card, in every build): menus draw properly at 320x480, taps and
-keys work, volume changes, and WAV, MP3, FLAC, OGG and Opus files play one after the other without gaps.
-**Not known yet:** whether the real screen, touch panel, keys and sound work with it, how long the battery lasts, and how fast it feels. Bluetooth is not started.
+**Seen on the phone:**
+- It starts by itself. The player program starts about 4 to 4.5 s after the kernel.
+- WAV, MP3, FLAC, OGG and Opus played one after the other (five test files, 44.1 and 48 kHz) without a gap in the sound driver's counters. The
+  processor was 8 to 18 % busy, 29 % for Opus. Nobody has judged the sound through headphones yet.
+- **Songs over USB:** the phone lends its SD card to the PC as an ordinary drive, without an extra Windows driver. Copying runs at about 2.3 to 2.8 MB/s.
+  Eject the drive in Windows and the player comes back by itself. Only the PC's eject was tried, not pulling the cable.
+- The battery charges on USB while the player runs.
+
+**Not done or not proven:** switching the phone off (built, being tested), deep sleep (first version, not yet run on a phone), battery life, Wi-Fi
+transfer, Bluetooth, video.
 
 | Key | In the player |
 |---|---|
-| Touch | choose an entry |
-| Call key, trackball click | choose, play, pause |
-| Menu / Search, trackball roll | previous / next |
-| Back, End | back |
-| Volume keys | volume |
+| Touch, trackball | move through the lists and choose |
+| Call key, trackball click | play, pause, choose |
+| Home / Search | first page / Songs |
+| Menu, Back | back |
+| End | screen off; hold it to switch the phone off |
+| Volume keys | volume, also with the screen off |

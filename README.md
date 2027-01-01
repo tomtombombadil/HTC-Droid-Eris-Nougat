@@ -5,7 +5,7 @@ to the Verizon **HTC Droid Eris** (`desirec`).
 
 **Status 2026-12-31: Android 7.1.2 starts on the phone and reaches the home screen.** It is a test build: no sound, camera, battery level
 or graphics chip yet. What works and **how long the first start takes**: [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md). Android is very slow on
-this phone, so a **music player** (Rockbox) is being built as the alternative; it has not run on the phone yet. Do not flash anything
+this phone, so a **music player** (Rockbox) is the alternative. It runs on the phone as a test build. Do not flash anything
 before the first four steps in [CLAUDE.md](CLAUDE.md) are done.
 
 | Folder | What |

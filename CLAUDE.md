@@ -109,6 +109,14 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **The player runs on a stand-in phone** in every `rockbox` build (`rockbox/test/`: ARM emulator, made-up screen, touch, keys, sound card with a clock; pictures in
   `screens/`). Menus, taps, keys, volume, and WAV/MP3/FLAC/OGG/Opus work there. On the phone: not tried. Two traps: do not start it through
   `ld-linux.so.3` by hand (it lies in the middle of the player's memory), and `-unsigned` seek distances break with 64-bit file positions (OGG was skipped).
+- **The player runs on the phone** (2027-01-01, `logs/player2`, `logs/player3`): `13d79cd3` plays all five formats, 4529 DSP events, 0 xruns, 0 missed;
+  CPU at 528 MHz 8 to 18 %, Opus 29 %; charges on USB. Interface like an iPod (own code: `apps/eris_ui.c`, `eris_library.c` in `rockbox/htc-eris.patch`): `9edc84d7`.
+- **USB drive proven** (`0e5c7618`, patch 9): `1D6B:0106` = serial (COM6) + disk, Windows' own drivers. 2.8 MB/s. Eject in Windows brings the player back.
+- Player back to recovery over serial: `echo 1 > /tmp/end; kill -9 $(cat /tmp/pid)`, adb answers after about 19 s.
+- **Power-off** (patch 10, `22f53624`, `logs/player4`): USB gone 5 s after the command and not back within 24 s, screen dark, green light still on.
+  Off or hung is not proven yet: the power key has to start it.
+- **Deep sleep is a must-have for Tom** (a player that drains while idle is useless). Patch 11, `hero_suspend.c`, unproven: `echo mem > /sys/power/state`. First tests
+  with `hero_suspend.max_s=10` and the cable in. `mode=0` = without the modem. Result in `/sys/module/hero_suspend/parameters/last`. Measure the drain.
 - Player on the phone: unpack `eris-player-sdcard.zip` into the root of the SD card, music anywhere on it, flash `eris-player-boot.img`.
 - **Next tests, one image each:** `boot.img` of 9210d75a (modem link) > `boot-sound.img` > `boot-gpu.img` (measure speed) > player. The phone was left on
   the white screen of 45ae1f8c at 22:44 on 2026-12-31 and needs Volume Down through a restart, then Volume Up.
