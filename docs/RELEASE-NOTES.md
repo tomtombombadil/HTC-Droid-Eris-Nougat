@@ -22,7 +22,7 @@ bootloader's speed and no graphics chip. Your SD card will change these times.
 starting apps for several more minutes; about 10 minutes after the restart it is calm.
 
 - **Dark screen after about 5 minutes? Press the End/Power key once and wait.** It may only be asleep, and at first it reacts slowly.
-- If the start gets stuck, this test build restarts itself 40 minutes after the start at the latest. **It also does that when all is well.**
+- Builds before `eris-c1b3c5b7` restart themselves 40 minutes after the start, **also when all is well**. Later ones do not.
 - If the HTC logo comes back again and again, hold Volume Down through a restart, then press Volume Up for recovery.
 
 Preparing the SD card, over USB in recovery: `userdata.img` (1 GB) 11 minutes, `system.img` (534 MB) 6 minutes, plus about 1 minute
@@ -34,6 +34,7 @@ to check each. Building on GitHub takes about 10 minutes, or 2 when only the And
 | `eris-0dfb46ca` | fixed at the bootloader's speed | about 15 s (by hand, about 17 minutes after the start) |
 | `eris-4148e4dd` | 528 MHz | 13.2 s and 11.4 s (Android's own log, app closed before each) |
 | `eris-4148e4dd` | 691 MHz (overclocked by hand) | 11.7 s and 10.7 s (same) |
+| `eris-754768af` | 528 MHz, kernel finds free memory faster | 14.1 s, 10.5 s and 8.7 s (same) |
 
 **Overclocking:** 576, 614, 653 and 691 MHz each passed one minute of checked work on one phone, with no errors. That does not prove long-term
 stability, and other phones may differ. The clock is 31 % faster at 691 MHz, but the test did only about 19 % more work and Settings opened
