@@ -6,7 +6,7 @@ D=$(readlink -f "$1"); W=$2; OUT=$3/screens; HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
 head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0; mkfifo $E/event0
-cp "$HERE"/music/* "$D/" 2>/dev/null
+python3 "$HERE/tones.py" make "$D/Music" || exit 1
 sudo ln -sfn "$D" /sd
 $T-gcc -march=armv6 -marm -mfloat-abi=soft -shared -fPIC -O1 -w -U_FILE_OFFSET_BITS -U_TIME_BITS -o "$W/shim.so" "$HERE/shim.c" -ldl -lasound || exit 1
 qemu-arm -cpu arm1136 -L "$W/root" -E LD_LIBRARY_PATH=/sd/eris-player/lib -E LD_PRELOAD="$W/shim.so" -E HOME=/tmp \
@@ -24,7 +24,12 @@ tap 100 70; shot 4-tap 4
 key 158; shot 5-back 3
 key 28; key 231; shot 6-call-key 5
 key 115; shot 7-volume-up 1
+key 217; key 231; shot 8-music-folder 3
+key 231; shot 9-playing 4			# first song, the others follow by themselves
+shot 10-later 10
+sleep 14
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
-[ $alive = 1 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 7 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 3 ]
+python3 "$HERE/tones.py" check $E; sound=$?
+[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 10 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 3 ]

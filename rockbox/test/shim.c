@@ -2,12 +2,17 @@
  * a sound card that swallows everything. Never goes to the phone. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <linux/input.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include <alsa/asoundlib.h>
 
 #define DIR "/tmp/eris/"
@@ -80,12 +85,95 @@ int my_ioctl(int fd, unsigned long req, ...)
 	return real(fd, req, arg);
 }
 
+/* A sound card with a clock: takes samples as fast as a real one, raises SIGIO like one, keeps all it got in sound.raw */
+static snd_pcm_state_t st = SND_PCM_STATE_OPEN;
+static snd_async_callback_t cb;
+static snd_pcm_t *card;
+static long long t0;
+static long appl, bufsz = 4096, total, xruns;
+static unsigned int rate = 44100;
+static int raw = -1;
+
+static long long now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
+static void note(void)
+{
+	char s[100];
+	int fd = my_open(DIR "sound.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+	write(fd, s, snprintf(s, sizeof(s), "%u %ld %ld\n", rate, total, xruns));
+	close(fd);
+}
+static void clock_card(void)
+{
+	if (st == SND_PCM_STATE_RUNNING && (now() - t0) * rate / 1000000 > appl) { st = SND_PCM_STATE_XRUN; xruns++; note(); }
+}
+static void on_sigio(int s) { int e = errno; if (cb) cb((snd_async_handler_t *)&cb); errno = e; }
+static void *ticker(void *x)
+{
+	sigset_t a;
+
+	sigfillset(&a); pthread_sigmask(SIG_BLOCK, &a, NULL);
+	for (;;) { usleep(8000); if (st == SND_PCM_STATE_RUNNING || st == SND_PCM_STATE_XRUN) kill(getpid(), SIGIO); }
+}
 int snd_pcm_open(snd_pcm_t **h, const char *name, snd_pcm_stream_t s, int mode)
 {
 	static int (*real)(snd_pcm_t **, const char *, snd_pcm_stream_t, int);
+	int r;
+
 	if (!real)
 		real = dlsym(RTLD_NEXT, "snd_pcm_open");
 	fprintf(stderr, "sound device %s\n", name);
-	return real(h, "null", s, mode);
+	r = real(h, "null", s, mode); card = *h;
+	raw = my_open(DIR "sound.raw", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	return r;
 }
-int snd_async_add_pcm_handler(snd_async_handler_t **h, snd_pcm_t *p, snd_async_callback_t c, void *d) { *h = NULL; return 0; }
+int snd_async_add_pcm_handler(snd_async_handler_t **h, snd_pcm_t *p, snd_async_callback_t c, void *d)
+{
+	struct sigaction sa = { .sa_handler = on_sigio, .sa_flags = SA_RESTART };
+	pthread_t t;
+
+	cb = c; *h = (snd_async_handler_t *)&cb; sigaction(SIGIO, &sa, NULL);
+	return pthread_create(&t, NULL, ticker, NULL);
+}
+int snd_async_del_handler(snd_async_handler_t *h) { cb = NULL; return 0; }
+snd_pcm_t *snd_async_handler_get_pcm(snd_async_handler_t *h) { return card; }
+int snd_pcm_hw_params(snd_pcm_t *p, snd_pcm_hw_params_t *w)
+{
+	static int (*real)(snd_pcm_t *, snd_pcm_hw_params_t *);
+	snd_pcm_uframes_t b;
+	int r;
+
+	if (!real)
+		real = dlsym(RTLD_NEXT, "snd_pcm_hw_params");
+	r = real(p, w);
+	if (r >= 0) {
+		snd_pcm_hw_params_get_rate(w, &rate, NULL); snd_pcm_hw_params_get_buffer_size(w, &b); bufsz = b;
+		fprintf(stderr, "sound %u Hz, buffer %ld frames\n", rate, bufsz);
+		st = SND_PCM_STATE_PREPARED; appl = 0;
+	}
+	return r;
+}
+snd_pcm_state_t snd_pcm_state(snd_pcm_t *p) { clock_card(); return st; }
+int snd_pcm_prepare(snd_pcm_t *p) { st = SND_PCM_STATE_PREPARED; appl = 0; return 0; }
+int snd_pcm_recover(snd_pcm_t *p, int e, int s) { return snd_pcm_prepare(p); }
+int snd_pcm_start(snd_pcm_t *p) { if (st != SND_PCM_STATE_PREPARED) return -EBADFD; t0 = now(); st = SND_PCM_STATE_RUNNING; return 0; }
+int snd_pcm_drop(snd_pcm_t *p) { st = SND_PCM_STATE_SETUP; return 0; }
+int snd_pcm_drain(snd_pcm_t *p) { st = SND_PCM_STATE_SETUP; note(); return 0; }
+snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *p)
+{
+	clock_card();
+	if (st == SND_PCM_STATE_XRUN)
+		return -EPIPE;
+	return bufsz - appl + (st == SND_PCM_STATE_RUNNING ? (now() - t0) * rate / 1000000 : 0);
+}
+snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *p, const void *d, snd_pcm_uframes_t n)
+{
+	clock_card();
+	if (st == SND_PCM_STATE_XRUN)
+		return -EPIPE;
+	write(raw, d, n * 4); appl += n; total += n;
+	if (st == SND_PCM_STATE_PREPARED && appl >= bufsz / 2)
+		snd_pcm_start(p);
+	note();
+	return n;
+}
