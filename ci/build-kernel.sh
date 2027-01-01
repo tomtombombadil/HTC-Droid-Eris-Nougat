@@ -31,6 +31,7 @@ echo "== release kernel"; mk rel desirec_defconfig; cfgcheck "$CFG/desirec_defco
 mk rel INSTALL_MOD_PATH="$W/modroot" INSTALL_MOD_STRIP=1 modules_install
 find "$W/modroot" -name '*.ko' -exec cp {} "$OUT/modules/" \;
 
+for f in init player-init; do sh -n "$ROOT/boot/$f"; done
 echo "== busybox"
 curl -fsSL --retry 3 -o "$W/busybox.tar.bz2" "$BUSYBOX_URL" || curl -fsSL --retry 3 -o "$W/busybox.tar.bz2" "$BUSYBOX_URL2"
 echo "$BUSYBOX_SHA256  $W/busybox.tar.bz2" | sha256sum -c -

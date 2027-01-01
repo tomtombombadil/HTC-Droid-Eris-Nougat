@@ -66,8 +66,8 @@ hide_rest() {
 	done 2>> /tmp/player.log
 }
 usb_drive() {
-	cd /; L=$(find /sys/devices -name file 	hide_rest
-| grep lun | head -n 1)
+	cd /; L=$(find /sys/devices -name file | grep lun | head -n 1)
+	hide_rest
 	sync
 	if [ -z "$L" ] || ! umount /sd; then echo "usb drive: no ($L)" >> /tmp/player.log; return; fi
 	echo /dev/mmcblk0 > $L
