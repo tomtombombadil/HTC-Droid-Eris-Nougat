@@ -2,7 +2,7 @@
 """zImage + Droid Eris device tree + ramdisk folder -> Android boot image, with every layout check that can be
 made without the phone. Exits with an error rather than write an image that cannot fit or cannot start.
 
-usage: pack_eris.py ZIMAGE DTB INIT BUSYBOX OUT.img BUILD_NAME [extra kernel arguments]
+usage: pack_eris.py ZIMAGE DTB INIT BUSYBOX OUT.img BUILD_NAME [extra kernel arguments; file:NAME=PATH puts a program into the ramdisk]
 """
 import hashlib, lzma, struct, subprocess, sys, tempfile, pathlib
 
@@ -34,19 +34,23 @@ def main():
     if len(sys.argv) < 7:
         sys.exit(__doc__)
     zimage, dtb, init, busybox, out, build = sys.argv[1:7]
-    extra = " ".join(sys.argv[7:])
+    extra = [a for a in sys.argv[7:] if not a.startswith("file:")]
+    files = [a[5:].split("=", 1) for a in sys.argv[7:] if a.startswith("file:")]
 
     raw = cpio([
         ("bin", 0o040755), ("dev", 0o040755), ("proc", 0o040755), ("sys", 0o040755),
         ("dev/console", 0o020600, b"", (5, 1)), ("dev/null", 0o020666, b"", (1, 3)),
         ("bin/busybox", 0o100755, pathlib.Path(busybox).read_bytes()),
         ("init", 0o100755, pathlib.Path(init).read_bytes().replace(b"\r\n", b"\n")),
-    ])
+    ] + [(name, 0o100755, pathlib.Path(path).read_bytes()) for name, path in files])
     # No hero_crumb.smsm=9 any more: patch 6 opens the modem's channels, so the full announcement should be fine now.
     # If the phone resets about 1 s after the start again, put it back (test boots 1 to 3).
     cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
            "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
-           "ci_hdrc_hero.vbus_follow=0 smd_rpcrouter.trace=1 g_acm_ms.removable=1 eris.build=" + build + (" " + extra if extra else ""))
+           "ci_hdrc_hero.vbus_follow=0 smd_rpcrouter.trace=1 g_acm_ms.removable=1 eris.build=" + build)
+    # an extra argument replaces the one of the same name: the line has room for 511 characters
+    names = {a.split("=", 1)[0] for a in extra}
+    cmd = " ".join([a for a in cmd.split() if a.split("=", 1)[0] not in names] + extra)
     build_image(zimage, dtb, compress(raw), cmd, "eris-test", out)
 
 def compress(raw):

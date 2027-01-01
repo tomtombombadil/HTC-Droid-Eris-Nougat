@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..2d94607
+index 0000000..7b6c1ed
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1358 @@
+@@ -0,0 +1,1359 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -1833,6 +1833,7 @@ index 0000000..2d94607
 +    audio_enable_speaker(global_settings.speaker_mode);
 +    lib_start();
 +    st[0] = (struct scr){ S_HOME, 0, 0, 0 };
++    eris_splash_end();
 +    button_clear_queue();
 +
 +    while (1)
@@ -1929,10 +1930,10 @@ index 0000000..2d94607
 +}
 diff --git a/apps/eris_ui.h b/apps/eris_ui.h
 new file mode 100644
-index 0000000..aebd638
+index 0000000..62f3f05
 --- /dev/null
 +++ b/apps/eris_ui.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +/* The music player's own interface for the HTC Droid Eris: eris_ui.c draws, eris_library.c knows the songs. */
 +#ifndef ERIS_UI_H
 +#define ERIS_UI_H
@@ -1951,6 +1952,7 @@ index 0000000..aebd638
 +void eris_ui_message(const char *big, const char *small);
 +void eris_usb_drive(void);      /* firmware/target/hosted/hiby/eris/usb-eris.c */
 +int eris_suspend(void);         /* same file */
++void eris_splash_end(void);     /* lcd-linuxfb.c: the start animation makes room */
 +
 +void lib_start(void);           /* read the library; look for songs if there is none or the card was with a PC */
 +void lib_update(void);          /* look for new songs now */
@@ -2197,16 +2199,18 @@ index 0000000..4511e5d
 +
 +#endif /* __ERISLINUX_CODEC__ */
 diff --git a/firmware/panic.c b/firmware/panic.c
-index ef7d2ab..72ac364 100644
+index ef7d2ab..14ffdc1 100644
 --- a/firmware/panic.c
 +++ b/firmware/panic.c
-@@ -94,6 +94,11 @@ void panicf( const char *fmt, ...)
+@@ -94,6 +94,13 @@ void panicf( const char *fmt, ...)
      vsnprintf( panic_buf, sizeof(panic_buf), fmt, ap );
      va_end( ap );
  
 +#ifdef HTC_ERIS
 +    /* into the player's log: the screen may not work */
 +    fprintf(stderr, "*PANIC* %s\n", panic_buf);
++    extern void eris_splash_end(void);
++    eris_splash_end();
 +#endif
 +
      lcd_set_viewport(NULL);
@@ -2806,6 +2810,76 @@ index 0000000..6914499
 +    power = strstr(buf, "pin 20 ");     /* GPIO 20 is the power key */
 +    return reason & 4 ? power ? 2 : 1 : 0;      /* SMSM_WKUP_REASON_GPIO */
 +}
+diff --git a/firmware/target/hosted/lcd-linuxfb.c b/firmware/target/hosted/lcd-linuxfb.c
+index 63661a1..a95964c 100644
+--- a/firmware/target/hosted/lcd-linuxfb.c
++++ b/firmware/target/hosted/lcd-linuxfb.c
+@@ -28,6 +28,8 @@
+ #include <sys/mman.h>
+ #include <sys/ioctl.h>
+ #include <fcntl.h>
++#include <stdbool.h>
++#include <unistd.h>
+ #include "lcd.h"
+ #include "lcd-target.h"
+ #include "backlight-target.h"
+@@ -36,6 +38,25 @@
+ 
+ //#define FB_DOUBLEBUF
+ 
++#ifdef HTC_ERIS
++/* The start animation (boot/splash) owns the screen until the player's own first page is ready. It is there as long as
++ * /tmp/splash exists and goes when asked with /tmp/splash-end. */
++static bool splash;
++static bool splash_runs(void)
++{
++    return splash && (splash = access("/tmp/splash", F_OK) == 0);
++}
++void eris_splash_end(void)
++{
++    if (!splash_runs())
++        return;
++    close(open("/tmp/splash-end", O_WRONLY | O_CREAT, 0644));
++    for (int i = 0; i < 50 && splash_runs(); i++)
++        usleep(10000);
++    splash = false;
++}
++#endif
++
+ static int fd = -1;
+ static struct fb_var_screeninfo vinfo;
+ static struct fb_fix_screeninfo finfo;
+@@ -130,6 +151,10 @@ void lcd_init_device(void)
+         panicf("Cannot map framebuffer");
+     }
+ 
++#ifdef HTC_ERIS
++    splash = true;
++    if (!splash_runs())
++#endif
+     memset(framebuffer, 0, finfo.smem_len);
+ 
+ #ifdef HAVE_LCD_ENABLE
+@@ -188,6 +213,9 @@ static void fb_copy_rect(fb_data *dst, const fb_data *src,
+ void lcd_update(void)
+ {
+     if (fd < 0) return;
++#ifdef HTC_ERIS
++    if (splash_runs()) return;
++#endif
+ 
+ #ifdef HAVE_LCD_ENABLE
+     if (lcd_active())
+@@ -210,6 +238,9 @@ void lcd_update(void)
+ void lcd_update_rect(int x, int y, int width, int height)
+ {
+     if (fd < 0) return;
++#ifdef HTC_ERIS
++    if (splash_runs()) return;
++#endif
+ 
+ #ifdef HAVE_LCD_ENABLE
+     if (lcd_active())
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
 index 10b379b..68edc3f 100644
 --- a/firmware/target/hosted/pcm-alsa.c

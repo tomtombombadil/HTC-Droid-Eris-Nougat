@@ -5,7 +5,7 @@
 B=/bin/busybox
 $B mkdir -p /proc /sys /dev /sd /tmp /sbin /mnt/usb /etc /lib
 for a in sh ln cat ls ps mount umount dmesg stty reboot grep sync mkdir sleep tail head cut echo date free kill dd wc rm sed find df \
-	od md5sum timeout setsid tr uptime cp mv; do $B ln -sf $B /bin/$a; done
+	od md5sum timeout setsid tr uptime cp mv usleep; do $B ln -sf $B /bin/$a; done
 # what Rockbox calls to switch off or restart
 printf '#!/bin/sh\necho "$0" > /tmp/end\nsync\nkill -9 $(cat /tmp/pid)\n' > /sbin/poweroff; $B cp /sbin/poweroff /sbin/reboot; $B chmod 755 /sbin/poweroff /sbin/reboot
 export PATH=/bin:/sbin
@@ -13,6 +13,12 @@ mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs dev /dev 
 mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
 mount -t tmpfs -o size=8m tmpfs /tmp
 mkdir -p /dev/shm
+# the kernel's text console would draw over the animation and the player
+console() { for v in /sys/class/vtconsole/vtcon*; do grep -q "frame buffer" $v/name && echo $1 > $v/bind; done; }
+console 0
+# the start animation draws until the player asks it to stop, or until text has to be read
+/bin/splash &
+splash_end() { echo > /tmp/splash-end; i=0; while [ -e /tmp/splash ] && [ $i -lt 10 ]; do i=$((i + 1)); usleep 100000; done; console 1; }
 echo 1 > /proc/sys/kernel/panic
 echo 1 > /sys/class/leds/green/brightness 2>/dev/null
 
@@ -27,9 +33,8 @@ mount_sd() {
 	done; return 1
 }
 i=0
-while [ ! -f $P/rockbox ] && [ $i -lt 20 ]; do
-	mount_sd
-	i=$((i + 1)); sleep 1
+while mount_sd; [ ! -f $P/rockbox ] && [ $i -lt 100 ]; do
+	i=$((i + 1)); usleep 200000
 done
 
 finish() {
@@ -42,21 +47,18 @@ finish() {
 }
 
 if [ ! -f $P/rockbox ]; then
+	splash_end
 	echo "  No eris-player folder on the SD card. Restarting in 60 s." > $T
 	sleep 60; finish
 fi
 
 # the sound card registers once the modem answers
-i=0; while [ ! -e /dev/snd/controlC0 ] && [ $i -lt 15 ]; do i=$((i + 1)); sleep 1; done
-
-# the kernel's text console would draw over the player
-for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo 0 > $v/bind; done
+i=0; while [ ! -e /dev/snd/controlC0 ] && [ $i -lt 75 ]; do i=$((i + 1)); usleep 200000; done
 
 ln -s $P/ld-linux.so.3 /lib/ld-linux.so.3
 export LD_LIBRARY_PATH=$P/lib HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_CONFIG_DIR=$P/alsa
 # USB drive: the PC gets the whole card, so nothing here may use it meanwhile. Asked for with a file /tmp/usb and the end of
 # the player. Over when the PC ejects the drive, the cable is pulled or somebody removes /tmp/usb.
-console() { for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo $1 > $v/bind; done; }
 # The PC shall show the Music folder, not what Android and the player keep on the card: mark that as hidden system files. Only names
 # known here, so that a song put in the wrong place stays visible. Nothing is moved or deleted.
 hide_rest() {
