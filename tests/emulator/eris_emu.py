@@ -171,6 +171,7 @@ uc.reg_write(UC_ARM_REG_CPSR,0xd3); uc.reg_write(UC_ARM_REG_R0,0); uc.reg_write(
 PROF=collections.Counter(); pc=ka; t0=time.time(); err=''; nirq=0; idle=0; last=-1; excs=collections.Counter()
 while time.time()-t0<LIMIT and not stop[0]:
     w=time.time(); idling[0]=0
+    if not patched[0] and w-t0>30: err='stuck while unpacking the kernel'; break
     if not patched[0] and pc>=0xc0008000 and pc<0xc1000000:
         patched[0]=1
         for a in WFI: uc.mem_write(a-0xc0000000+0x11200000,struct.pack('<I',0xe1a00000))

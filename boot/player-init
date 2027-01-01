@@ -2,8 +2,8 @@
 # Music player system for the Droid Eris. PID 1 of the player boot image: starts Rockbox from the SD card.
 # Nothing on the phone's own flash is mounted or written. When Rockbox ends, the phone restarts into recovery.
 B=/bin/busybox
-$B mkdir -p /proc /sys /dev /sd /tmp /sbin /mnt/usb /etc
-for a in sh cat ls ps mount umount dmesg stty reboot grep sync mkdir sleep tail head cut echo date free kill dd wc rm sed find df \
+$B mkdir -p /proc /sys /dev /sd /tmp /sbin /mnt/usb /etc /lib
+for a in sh ln cat ls ps mount umount dmesg stty reboot grep sync mkdir sleep tail head cut echo date free kill dd wc rm sed find df \
 	od md5sum timeout setsid tr uptime cp mv; do $B ln -sf $B /bin/$a; done
 # what Rockbox calls to switch off or restart
 printf '#!/bin/sh\necho "$0" > /tmp/end\nsync\nkill -9 $(cat /tmp/pid)\n' > /sbin/poweroff; $B cp /sbin/poweroff /sbin/reboot; $B chmod 755 /sbin/poweroff /sbin/reboot
@@ -46,13 +46,14 @@ i=0; while [ ! -e /dev/snd/controlC0 ] && [ $i -lt 15 ]; do i=$((i + 1)); sleep 
 # the kernel's text console would draw over the player
 for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo 0 > $v/bind; done
 
-export HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_CONFIG_DIR=$P/alsa
+ln -s $P/ld-linux.so.3 /lib/ld-linux.so.3
+export LD_LIBRARY_PATH=$P/lib HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_CONFIG_DIR=$P/alsa
 # three starts at most; /tmp/noplayer (from the serial shell) keeps it from starting again
 n=0
 while [ $n -lt 3 ] && [ ! -e /tmp/end ]; do
 	while [ -e /tmp/noplayer ]; do sleep 1; done
 	n=$((n + 1)); echo "start $n at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
-	cd /sd; $P/ld-linux.so.3 --library-path $P/lib $P/rockbox >> /tmp/player.log 2>&1 &
+	cd /sd; $P/rockbox >> /tmp/player.log 2>&1 &
 	echo $! > /tmp/pid; wait $!
 	echo "ended with $? at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
 	sleep 1

@@ -22,6 +22,7 @@ jobs:
       - name: Build
         run: bash rockbox/build.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: eris-player
           path: ${{ runner.temp }}/out

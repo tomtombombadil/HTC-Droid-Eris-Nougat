@@ -3,7 +3,9 @@
 # must ask for a restart into recovery. Two: it must carry on. Once with the test image, once with Android's.
 set -u
 E=$(dirname "$0")/eris_emu.py; W=$(mktemp -d); bad=0
-run() { EMU_BAD=$2 timeout 400 python3 "$E" "$1" dual 4 "$3" "$W/$4" > "$W/$4.txt" 2>&1; }
+# the emulator often loses its place, mostly while the kernel unpacks itself: up to 8 tries to get as far as an answer
+run() { local i; for i in 1 2 3 4 5 6 7 8; do EMU_BAD=$2 timeout 400 python3 "$E" "$1" dual 4 "$3" "$W/$4" > "$W/$4.txt" 2>&1
+	echo "$4 try $i: $(head -1 "$W/$4.txt" | cut -c1-150)"; grep -q 'RESET_CHIP reason' "$W/$4.txt" && return; grep -qa 'Linux version' "$W/$4.log" && return; done; }
 run "$1/eris-test-boot.img" 3 60 test3 & run "$1/eris-test-boot.img" 2 60 test2 &
 run "$2/boot.img" 3 60 android3 & run "$2/boot.img" 2 60 android2 &
 wait

@@ -24,5 +24,5 @@ jobs:
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n eris-android -D "$RUNNER_TEMP/android"
       - name: Emulator
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/python" -m pip install -q unicorn==2.1.1 pillow
+          python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/python" -m pip install -q unicorn pillow; "$RUNNER_TEMP/venv/bin/python" -m pip list | grep -i unicorn
           PATH="$RUNNER_TEMP/venv/bin:$PATH" bash tests/emulator/rescue.sh "$RUNNER_TEMP/kernel" "$RUNNER_TEMP/android"

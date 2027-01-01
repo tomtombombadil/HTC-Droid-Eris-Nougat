@@ -46,24 +46,9 @@ bad=0; for f in "$P/rockbox" "$P"/lib/* "$D"/.rockbox/codecs/*; do
 	# the phone is an ARMv6: no Thumb-2 or later code, no floating point unit
 	$T-readelf -A "$f" 2>/dev/null | grep -E 'Tag_CPU_arch: v[789]|Tag_ABI_VFP_args' && { echo "$f is for a newer processor"; bad=1; }
 done; [ $bad = 0 ]
-echo "-- it must at least load here"
-cat > "$W/hello.c" <<'E'
-#include <stdio.h>
-#include <alsa/asoundlib.h>
-int main(void) { printf("hello, sound library %s\n", snd_asoundlib_version()); return 0; }
-E
-$T-gcc -mcpu=arm1136j-s -marm -mfloat-abi=soft -fno-pie -no-pie -o "$W/hello" "$W/hello.c" -lasound
-q() { echo "> ${*:2}"; timeout -k 2 15 "${@:2}" 2>&1 </dev/null | tail -n "$1"; echo "= ${PIPESTATUS[0]}"; }
-Q="qemu-arm -cpu arm1136 $P/ld-linux.so.3 --library-path $P/lib"
-q 6 $Q --list "$W/hello" || true; q 3 $Q "$W/hello" || true
-q 12 $Q --list "$P/rockbox" || true
-q 12 $Q --list "$W/rb/rockbox.elf" || true
-q 12 qemu-arm -cpu max "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox" || true
-q 25 qemu-arm -strace -cpu arm1136 "$P/ld-linux.so.3" --library-path "$P/lib" --list "$P/rockbox" || true
-q 12 env LD_DEBUG=files,libs $Q --list "$P/rockbox" || true
-$T-readelf -lW "$P/rockbox" | head -40; $T-readelf -dW "$P/rockbox" | head -40
-q 12 qemu-arm -cpu arm1136 -L /usr/$T "$P/rockbox" --help || true
 ( cd "$D" && find . -type f | sort | xargs -d '\n' sha256sum > "$OUT/SDCARD-FILES.txt" )
 ( cd "$D" && zip -qr "$OUT/eris-player-sdcard.zip" . )
 ( cd "$OUT" && sha256sum eris-player-sdcard.zip SDCARD-FILES.txt > SHA256SUMS )
+echo "== the player on a stand-in phone"; r=0; bash "$ROOT/rockbox/test/run.sh" "$D" "$W" "$OUT" || { echo 'the player does NOT run'; r=1; }
 rm -rf "$D"; ls -l "$OUT"; echo "$(grep -c . "$OUT/SDCARD-FILES.txt") files for the card"
+exit $r
