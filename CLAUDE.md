@@ -121,11 +121,20 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   - **Cause, seen on MR6's kernel** (`logs/mr6-sleep`): this modem reports RUN only after the first clock exchange (apps TIMEWAIT, modem writes its clock, apps
     TIMEINIT, modem state becomes `00010d29`). After that MR6 cuts the processor's power about 20 times a second with the screen off, cable in, and wakes
     each time. Patch 14 does the exchange.
-  - **With it the power is cut and comes back** (`bdea183`, `b9652ac`, `logs/player11`), then the phone stops and restarts by itself after about 100 s. Marks that
-    survive a restart (patches 16 to 18, page at 0x79b000, printed as "before this start") end at stage 12: in or right after the last step, 19.2 > 528 MHz.
-    The watchdog leaves no record. Suspected, not proven: the processor is switched to a clock that does not run. `hero_suspend.speed=1` = HTC's order.
-  - `hero_suspend.mode` is 0 by default until mode 1 works: with 1 an idle, unplugged phone would hang.
-- **On the phone since 2027-01-01 12:42:** `eris-player-boot.img` of `b9652ac8` and player `05672cd1`. Headphones work (Tom), unplugging pauses.
+  - **Solved: the sleep hung on waking** because the processor's peripheral port register (CP15 c15,c2,4 = 0x80000016, set only by the bootloader) is
+    lost with the power; every interrupt and clock register then reads nonsense. Patch 19 saves and restores it. The clock was not the cause.
+    Proven on `42a75af7` (`logs/player13`, `logs/player15`): sleeps of up to 19 s, `collapsed 1`, music and SD card fine afterwards.
+  - **The power key ends the sleep** (Tom, cable out, `logs/player15/last-log.txt`): reason 0x4, pin 20, three times of three. But the tap is over before
+    Linux listens, so the player stayed locked and slept again. Since `41f1cd2b` the player reads the reason and unlocks (test rig; not yet on the phone).
+  - **After sleeping with the cable really out the USB PHY is silent** (`ULPI write ... timed out`), the PC sees nothing until a restart. Not reproducible with
+    `ci_hdrc_hero.vbus_off=1`. Patch 20 resets the PHY once; not yet proven.
+  - `hero_suspend.mode` is still 0 by default. For a test: `echo 1 > mode; echo 60 > max_s`, and read `last` before calling it a success.
+  - /proc/uptime counts the time asleep, the time stamps in dmesg do not.
+- **Lock** (Tom): a power tap locks, only a power tap unlocks; a touch lights a screen that went dark by itself. Proven on the phone.
+- Holding the power key switches off (Tom; cable out). With the cable in Rockbox ignored it; changed in `41f1cd2b`. A switch-off saves `eris-player/last-log.txt`.
+- **No Rockbox logo on the player** (Tom). GPL v2 or later: keep the notices and licence texts, offer the source. Credit: Settings > About.
+- Gaps in the test rig came from the slow disk of the test servers: its files are in memory now, 4 of 4 runs without a gap.
+- **On the phone since 2027-01-01 15:16:** `eris-player-boot.img` and player of `41f1cd2b`. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
@@ -134,7 +143,6 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   `/sys/class/graphics/fb0/blank` shows it, `bl_power` does not.
 - Not tried: USB coming
   back after eject and replug (`ci_hdrc_hero.vbus_follow=1`), only `Music` visible on the PC (the rest is hidden + system).
-- Does holding End really switch the phone off? Open question to Tom (restart at about 10:04 on 2027-01-01).
 - MR6 for comparisons: `Install-ErisTestBoot.ps1 -Restore -Force -NoReboot`, then `adb shell "sync; /sbin/reboot"`; adb is root after 31 s, `adb reboot recovery` works.
   `adb push FOLDER` puts it inside an existing folder of that name: push to the parent.
 - Work files (flash, serial and build scripts, Rockbox and kernel patch trees) are saved in `logs/session-tools/` (not in git).

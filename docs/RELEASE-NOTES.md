@@ -71,13 +71,21 @@ Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris
 **Seen on the phone:**
 - It starts by itself. The player program starts about 4 to 4.5 s after the kernel.
 - WAV, MP3, FLAC, OGG and Opus played one after the other (five test files, 44.1 and 48 kHz) without a gap in the sound driver's counters. The
-  processor was 8 to 18 % busy, 29 % for Opus. Nobody has judged the sound through headphones yet.
+  processor was 8 to 18 % busy, 29 % for Opus. Headphones work. Loud bass distorted at first; the equalizer
+  presets now leave room for what they boost.
 - **Songs over USB:** the phone lends its SD card to the PC as an ordinary drive, without an extra Windows driver. Copying runs at about 2.3 to 2.8 MB/s.
-  Eject the drive in Windows and the player comes back by itself. Only the PC's eject was tried, not pulling the cable.
+  Eject the drive in Windows and the player comes back by itself.
 - The battery charges on USB while the player runs.
+- Waking the screen no longer interrupts the music.
+- **Lock:** a tap on End locks, only another tap unlocks. A screen that went dark by itself also wakes from a touch.
+- **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. Still off by default: the player did not notice the key, and
+  USB stayed silent after a sleep without the cable. Both fixes are being tested. Battery life is not measured yet.
+- **Switching off:** holding End works with the cable out.
 
-**Not done or not proven:** switching the phone off (built, being tested), deep sleep (first version, not yet run on a phone), battery life, Wi-Fi
-transfer, Bluetooth, video.
+**Not done or not proven:** battery life, Wi-Fi transfer, Bluetooth, video.
+
+**Licence:** the player is Rockbox (GPL version 2 or later) with the changes in `rockbox/htc-eris.patch`; `rockbox/build.sh` builds it from Rockbox's own
+source. The licence texts are on the card in `.rockbox/docs`. The font is Inter (SIL Open Font License).
 
 | Key | In the player |
 |---|---|
@@ -85,5 +93,5 @@ transfer, Bluetooth, video.
 | Call key, trackball click | play, pause, choose |
 | Home / Search | first page / Songs |
 | Menu, Back | back |
-| End | screen off; hold it to switch the phone off |
+| End | lock, unlock; hold it to switch the phone off |
 | Volume keys | volume, also with the screen off |
