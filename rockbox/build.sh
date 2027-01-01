@@ -24,7 +24,7 @@ git -C "$R" apply --whitespace=nowarn "$ROOT/rockbox/htc-eris.patch"
 sudo cp -a "$W/alsaroot/usr/include/alsa" /usr/$T/include/; sudo cp -a "$W"/alsaroot/usr/lib/libasound.so* /usr/$T/lib/
 mkdir -p "$W/rb"; cd "$W/rb"
 "$R/tools/configure" --target=htceris --type=n --no-ccache
-make $J > "$W/make.log" 2>&1 || { grep -nE 'error|undefined|Error' "$W/make.log" | head -60; tail -40 "$W/make.log"; exit 1; }
+make -k $J > "$W/make.log" 2>&1 || { grep -nE 'error|undefined|Error' "$W/make.log" | head -60; tail -40 "$W/make.log"; exit 1; }
 make zip >> "$W/make.log" 2>&1 || { tail -40 "$W/make.log"; exit 1; }
 grep -c 'warning:' "$W/make.log" || true
 

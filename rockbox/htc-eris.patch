@@ -56,10 +56,10 @@ index 949dd19..b3faa09 100644
  #elif defined(HIDIZS_AP80MAX)
 diff --git a/firmware/export/config/htceris.h b/firmware/export/config/htceris.h
 new file mode 100644
-index 0000000..014867d
+index 0000000..bc1ad2b
 --- /dev/null
 +++ b/firmware/export/config/htceris.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,63 @@
 +/*
 + * HTC Droid Eris (desirec, MSM7600) running Linux 7.x from the
 + * HTC-Droid-Eris-Nougat project. No Android underneath.
@@ -89,7 +89,6 @@ index 0000000..014867d
 +#ifndef BOOTLOADER
 +#define HAVE_BUTTON_DATA
 +#define HAVE_TOUCHSCREEN
-+#define HAVE_KBD_POINT_MODE
 +#endif
 +
 +/* same key names as the HiBy R3 Pro II, see button-eris.c */
