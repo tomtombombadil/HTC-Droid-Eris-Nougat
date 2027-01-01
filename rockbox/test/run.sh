@@ -27,9 +27,9 @@ key 115; shot 7-volume-up 1
 key 217; key 231; shot 8-music-folder 3
 key 231; shot 9-playing 4			# first song, the others follow by themselves
 shot 10-later 10
-sleep 14
+shot 11-fourth 5; shot 12-end 9
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
 python3 "$HERE/tones.py" check $E; sound=$?
-[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 10 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 3 ]
+[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 12 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 3 ]

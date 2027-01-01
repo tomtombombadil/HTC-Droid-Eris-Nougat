@@ -20,6 +20,11 @@ def check(d):
         for name, f in TONES.items():
             c = sum(v * math.cos(2 * math.pi * f * i / rate) for i, v in enumerate(s)); q = sum(v * math.sin(2 * math.pi * f * i / rate) for i, v in enumerate(s))
             if 2 * (c * c + q * q) / n / n > 0.8 * e: heard[name] += 1
+    half = rate // 2; line = []
+    for p in range(0, len(b) - half * 4, half * 4):
+        s = struct.unpack(f'<{2 * half}h', b[p:p + half * 4])[::2]
+        line.append(f'{sum(1 for x, y in zip(s, s[1:]) if x < 0 <= y) * 2}Hz/{math.sqrt(sum(v * v for v in s) / half):.0f}')
+    print('every half second, pitch/loudness:', ' '.join(line))
     print(f'sound: {rate} Hz, {total / rate:.1f} s in all, {xruns} gaps;', ', '.join(f'{k} {v / 10:.1f} s' for k, v in heard.items()))
     sys.exit(not all(v > SEC * 8 for v in heard.values()))
 {'make': make, 'check': check}[sys.argv[1]](sys.argv[2])
