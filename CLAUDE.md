@@ -140,7 +140,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   after the kernel, at least 5 s, until the player's first page is ready; a key or a touch skips it (not tried). `/tmp/splash-end` = finish, `/tmp/splash-now` = at once.
   The name on it is `name.h`, made by `New-SplashName.ps1 -Text EriSonic -Accent 3`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
   The white screen of about 5 s before it is HTC's bootloader and stays.
-- **On the phone since 2027-01-01 18:24:** `eris-player-boot.img` and player of `64d28d40`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **On the phone since 2027-01-01 18:59:** `eris-player-boot.img` and player of `81def97d`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
