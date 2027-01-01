@@ -1,4 +1,4 @@
-From 1534c1b289b1e2e8066a0ed660f976388eeba7b2 Mon Sep 17 00:00:00 2001
+From ea5c51b80f3a406b047e5413f8ce8b7514c63e1d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 09:01:38 -0500
 Subject: [PATCH] ARM: msm7x00: suspend to RAM with the processor switched off
@@ -86,7 +86,7 @@ index 119c4a0..d884763 100644
  {
  	return acpu_set_rate(freq_table[index].frequency);
 diff --git a/arch/arm/mach-msm7x00/gpio-msm7x00.c b/arch/arm/mach-msm7x00/gpio-msm7x00.c
-index a61264f..554a1e2 100644
+index a61264f..4885ed7 100644
 --- a/arch/arm/mach-msm7x00/gpio-msm7x00.c
 +++ b/arch/arm/mach-msm7x00/gpio-msm7x00.c
 @@ -213,13 +213,63 @@ static int g_irq_set_type(struct irq_data *d, unsigned int type)
@@ -150,7 +150,7 @@ index a61264f..554a1e2 100644
  	.irq_set_type	= g_irq_set_type,
 -	.flags		= IRQCHIP_IMMUTABLE | IRQCHIP_SKIP_SET_WAKE,
 +	.irq_set_wake	= g_irq_set_wake,
-+	.flags		= IRQCHIP_IMMUTABLE,| IRQCHIP_SKIP_SET_WAKE,
++	.flags		= IRQCHIP_IMMUTABLE,
  	GPIOCHIP_IRQ_RESOURCE_HELPERS,
  };
  
