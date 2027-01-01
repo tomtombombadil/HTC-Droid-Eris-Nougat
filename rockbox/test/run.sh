@@ -3,6 +3,8 @@
 # presses keys, and saves pictures of its screen. Fails if the player ends or draws nothing.
 set -u
 D=$(readlink -f "$1"); W=$2; OUT=$3/screens; HERE=$(cd "$(dirname "$0")" && pwd); T=arm-linux-gnueabi; E=/tmp/eris
+# in memory: the stand-in sound card writes a file after every bite, and a slow disk would hold up the thread it times
+rm -rf $E; mkdir -p /dev/shm/eris; ln -sfn /dev/shm/eris $E
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
 head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt $E/plug $E/slept $E/stall; mkfifo $E/event0
