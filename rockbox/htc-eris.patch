@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..015c7fb
+index 0000000..f8770b3
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1302 @@
+@@ -0,0 +1,1308 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -908,6 +908,8 @@ index 0000000..015c7fb
 +    { -60, -50, -35, -15, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 10, 25, 40, 50, 55 },
 +    { 45, 35, 20, 0, -15, -10, 10, 25, 35, 40 }, { -60, -45, -20, 0, 20, 35, 35, 20, 0, -20 },
 +    { -90, -60, 10, 40, 30, 10, 0, 10, 20, 20 } };
++/* the most each of them adds anywhere, 0.1 dB: taken off first, or loud music is cut off at the top and distorts */
++static const unsigned char eq_room[] = { 0, 74, 0, 63, 45, 53, 50 };
 +static int sleep_sel;
 +
 +static int nearest(const int *list, int n, int v)
@@ -941,6 +943,8 @@ index 0000000..015c7fb
 +        global_settings.eq_band_settings[b].gain = eq_g[i][b];
 +        dsp_set_eq_coefs(b, &global_settings.eq_band_settings[b]);
 +    }
++    global_settings.eq_precut = eq_room[i];
++    dsp_set_eq_precut(eq_room[i]);
 +    global_settings.eq_enabled = i > 0;
 +    dsp_eq_enable(i > 0);
 +}
@@ -1793,6 +1797,8 @@ index 0000000..015c7fb
 +    touchscreen_set_mode(TOUCHSCREEN_POINT);
 +    if (global_settings.speaker_mode != 1)
 +        global_settings.speaker_mode = 2;       /* automatic: the speaker unless headphones are in */
++    if (eq_current())
++        eq_set(eq_current());                   /* settings saved before eq_room existed */
 +    audio_enable_speaker(global_settings.speaker_mode);
 +    lib_start();
 +    st[0] = (struct scr){ S_HOME, 0, 0, 0 };
