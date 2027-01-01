@@ -1,0 +1,94 @@
+From f14c8259ccfc65c7ac6779ca7255046f91875eb8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 10:16:15 -0500
+Subject: [PATCH] ARM: msm7x00: suspend: exchange the clock with the modem
+ first
+
+The Droid Eris modem (AMSS 4410) reports SMSM_RUN only after the apps processor has asked for its slow clock once
+(TIMEWAIT, then TIMEINIT). HTC's 2.6.29 kernel does so on its first idle; we never did, so the wait for RUN before a
+suspend timed out. Do it before each suspend and after it, which also gives the time slept.
+---
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 46 ++++++++++++++++++++++--
+ 1 file changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+index e67c291..4ee57b9 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_suspend.c
++++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+@@ -182,6 +182,43 @@ static int hs_wait(u32 set, u32 clear)
+ 	return -ETIMEDOUT;
+ }
+ 
++static u32 hs_slow_wait(u32 *slow, bool value)
++{
++	u32 v = 0;
++	int i;
++
++	for (i = 0; i < 2000; i++) {
++		v = readl(slow);
++		if (!!v == value)
++			break;
++		udelay(5);
++	}
++	return v;
++}
++
++/*
++ * Ask the modem for its 32768 Hz clock, which runs on while we sleep: TIMEWAIT, it writes the clock; TIMEINIT, it
++ * writes 0. AMSS 4410 reports RUN only after the first such exchange (seen on HTC's kernel), and without RUN there is
++ * no RSA. 0 = no answer.
++ */
++static u32 hs_modem_clock(u32 *slow)
++{
++	u32 v;
++
++	if (!slow)
++		return 0;
++	if (readl(slow)) {
++		smsm_change_state(SMSM_STATE_APPS, SMSM_TIMEWAIT, SMSM_TIMEINIT);
++		if (hs_slow_wait(slow, false))
++			return 0;
++	}
++	smsm_change_state(SMSM_STATE_APPS, SMSM_TIMEINIT, SMSM_TIMEWAIT);
++	v = hs_slow_wait(slow, true);
++	smsm_change_state(SMSM_STATE_APPS, SMSM_TIMEWAIT, SMSM_TIMEINIT);
++	hs_slow_wait(slow, false);
++	return v;
++}
++
+ static int hs_enter(suspend_state_t state)
+ {
+ 	struct smsm_interrupt_info *info = smem_find(SMEM_SMSM_INT_INFO, sizeof(*info));
+@@ -197,7 +234,7 @@ static int hs_enter(suspend_state_t state)
+ 	last.collapsed = 0;
+ 	last.reason = last.pending = last.ticks = 0;
+ 	last.gpio = -1;
+-	t0 = slow ? readl(slow) : 0;
++	t0 = 0;
+ 
+ 	hero_crumb_wdog_sleep(1);
+ 	for (i = 0; i < 2; i++) {
+@@ -224,6 +261,7 @@ static int hs_enter(suspend_state_t state)
+ 			writel(0, &info->pending_interrupts);
+ 		}
+ 
++		t0 = hs_modem_clock(slow);
+ 		ret = hs_wait(SMSM_RUN, 0);	/* or the last sleep has not ended well */
+ 		if (!ret)
+ 			ret = smsm_set_sleep_duration(hs_limit());
+@@ -315,7 +353,11 @@ out_pins:
+ 	if (last.gpio >= 0)
+ 		last.reason |= SMSM_WKUP_REASON_GPIO;
+ 	hero_crumb_wdog_sleep(0);
+-	last.ticks = slow ? readl(slow) - t0 : 0;
++	if (t0) {
++		u32 t1 = hs_modem_clock(slow);
++
++		last.ticks = t1 ? t1 - t0 : 0;
++	}
+ 	last.ret = ret;
+ 	if (!ret)
+ 		last.slept++;
+-- 
+2.56.1.windows.2
+
