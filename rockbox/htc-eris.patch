@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..c1821e5
+index 0000000..015c7fb
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1300 @@
+@@ -0,0 +1,1302 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -959,7 +959,7 @@ index 0000000..c1821e5
 +    case SET_REPEAT: r->value = global_settings.repeat_mode == REPEAT_ONE ? "One" :
 +                                global_settings.repeat_mode == REPEAT_ALL ? "All" : "Off"; break;
 +    case SET_EQ: r->value = eq_t[eq_current()]; break;
-+    case SET_OUT: r->value = global_settings.speaker_mode == 1 ? "Speaker" : "Headphones"; break;
++    case SET_OUT: r->value = global_settings.speaker_mode == 1 ? "Speaker" : "Automatic"; break;
 +    case SET_LIGHT: r->value = light_t[l <= 0 ? 3 : nearest(light, 3, l)]; break;
 +    case SET_BRIGHT: r->value = bright_t[nearest(bright, 4, global_settings.brightness)]; break;
 +    case SET_SLEEP: r->value = sleep_t[sleep_sel]; break;
@@ -991,7 +991,7 @@ index 0000000..c1821e5
 +        push(S_EQ, 0);
 +        return;
 +    case SET_OUT:
-+        global_settings.speaker_mode = global_settings.speaker_mode != 1;
++        global_settings.speaker_mode = global_settings.speaker_mode == 1 ? 2 : 1;
 +        audio_enable_speaker(global_settings.speaker_mode);
 +        break;
 +    case SET_LIGHT:
@@ -1791,6 +1791,8 @@ index 0000000..c1821e5
 +    if (f_small < 0 || f_row < 0 || f_big < 0)
 +        panicf("fonts missing: %d %d %d", f_small, f_row, f_big);
 +    touchscreen_set_mode(TOUCHSCREEN_POINT);
++    if (global_settings.speaker_mode != 1)
++        global_settings.speaker_mode = 2;       /* automatic: the speaker unless headphones are in */
 +    audio_enable_speaker(global_settings.speaker_mode);
 +    lib_start();
 +    st[0] = (struct scr){ S_HOME, 0, 0, 0 };
@@ -1941,7 +1943,7 @@ index a848f30..422bedd 100644
  }
  
 diff --git a/apps/settings_list.c b/apps/settings_list.c
-index 20b311e..28b663d 100644
+index 20b311e..7f4f6dd 100644
 --- a/apps/settings_list.c
 +++ b/apps/settings_list.c
 @@ -468,6 +468,8 @@ static const char graphic_numeric[] = "graphic,numeric";
@@ -1953,6 +1955,27 @@ index 20b311e..28b663d 100644
  #else
  #define DEFAULT_BACKLIGHT_TIMEOUT 15
  #endif
+@@ -1093,6 +1095,11 @@ static void hp_lo_select_apply(int arg)
+ 
+ #endif /* __PCTOOL__ */
+ 
++#ifdef HTC_ERIS
++#define DEFAULT_UNPLUG_MODE 1       /* pause, as an iPod does: the speaker would go on otherwise */
++#else
++#define DEFAULT_UNPLUG_MODE 0
++#endif
+ const struct settings_list settings[] = {
+ /* system_status settings .resume.cfg */
+     SYSTEM_STATUS_SOUND(F_NO_WRAP, volume, LANG_VOLUME, "volume", SOUND_VOLUME),
+@@ -2217,7 +2224,7 @@ const struct settings_list settings[] = {
+ #endif
+ #endif
+ #ifdef HAVE_HEADPHONE_DETECTION
+-    CHOICE_SETTING(0, unplug_mode, LANG_HEADPHONE_UNPLUG, 0,
++    CHOICE_SETTING(0, unplug_mode, LANG_HEADPHONE_UNPLUG, DEFAULT_UNPLUG_MODE,
+                    "pause on headphone unplug", "off,pause,pause and resume",
+                    NULL, 3, ID2P(LANG_OFF), ID2P(LANG_PAUSE),
+                    ID2P(LANG_HEADPHONE_UNPLUG_RESUME)),
 diff --git a/firmware/SOURCES b/firmware/SOURCES
 index b11e402..ee8d435 100644
 --- a/firmware/SOURCES
@@ -2011,10 +2034,10 @@ index 949dd19..b3faa09 100644
  #elif defined(HIDIZS_AP80MAX)
 diff --git a/firmware/export/config/htceris.h b/firmware/export/config/htceris.h
 new file mode 100644
-index 0000000..bc1ad2b
+index 0000000..b11a3be
 --- /dev/null
 +++ b/firmware/export/config/htceris.h
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,64 @@
 +/*
 + * HTC Droid Eris (desirec, MSM7600) running Linux 7.x from the
 + * HTC-Droid-Eris-Nougat project. No Android underneath.
@@ -2063,6 +2086,7 @@ index 0000000..bc1ad2b
 +#define HAVE_ERIS_LINUX_CODEC
 +#define HAVE_SW_TONE_CONTROLS
 +#define HAVE_SPEAKER
++#define HAVE_HEADPHONE_DETECTION
 +#define HW_SAMPR_CAPS SAMPR_CAP_ALL_48
 +
 +#define BACKLIGHT_ERIS
@@ -2126,7 +2150,7 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..f992521 100644
+index 1c5e2ab..620b0c5 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
 @@ -50,7 +50,17 @@
@@ -2175,7 +2199,29 @@ index 1c5e2ab..f992521 100644
      poll_fds[i].fd = fd >= 0 ? fd : -1;
      if(fd >= 0)
      {
-@@ -186,6 +217,10 @@ int button_read_device(BDATA)
+@@ -83,6 +114,21 @@ void button_init_device(void)
+     }
+ }
+ 
++#ifdef HTC_ERIS
++/* the 3.5 mm socket is a switch of the gpio-keys device */
++bool headphones_inserted(void)
++{
++    for (int i = 0; i < num_devices; i++)
++    {
++        unsigned long sw = 0;
++        if (poll_fds[i].fd >= 0 && ioctl(poll_fds[i].fd, EVIOCGSW(sizeof(sw)), &sw) >= 0 &&
++            (sw & (1ul << SW_HEADPHONE_INSERT)))
++            return true;
++    }
++    return false;
++}
++#endif
++
+ void button_remove_input_device(int i)
+ {
+     int fd = poll_fds[i].fd;
+@@ -186,6 +232,10 @@ int button_read_device(BDATA)
  {
      static int button_bitmap = 0;
      struct input_event event;
@@ -2186,7 +2232,7 @@ index 1c5e2ab..f992521 100644
  
  #if defined(HAVE_BUTTON_DATA) && !defined(HAVE_TOUCHSCREEN)
      (void)data;
-@@ -204,6 +239,10 @@ int button_read_device(BDATA)
+@@ -204,6 +254,10 @@ int button_read_device(BDATA)
      }
  #endif
  
@@ -2197,7 +2243,7 @@ index 1c5e2ab..f992521 100644
      /* check if there are any events pending and process them */
      while(poll(poll_fds, num_devices, 0)) {
          for(int i = 0; i < num_devices; i++) {
-@@ -215,6 +254,10 @@ int button_read_device(BDATA)
+@@ -215,6 +269,10 @@ int button_read_device(BDATA)
                      case EV_KEY: {
                          /* map linux event code to rockbox button bitmap */
                          int bmap = button_map(event.code);
@@ -2208,7 +2254,7 @@ index 1c5e2ab..f992521 100644
  
                          /* event.value == 0x10000 means press
                           * event.value == 0 means release
-@@ -263,6 +306,12 @@ int button_read_device(BDATA)
+@@ -263,6 +321,12 @@ int button_read_device(BDATA)
                          }
                          break;
                      }
@@ -2221,7 +2267,7 @@ index 1c5e2ab..f992521 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,9 +364,30 @@ int button_read_device(BDATA)
+@@ -315,9 +379,30 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  

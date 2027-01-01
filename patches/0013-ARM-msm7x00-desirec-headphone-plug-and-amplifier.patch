@@ -1,0 +1,162 @@
+From 1a6923b68b8ea6dffc2625e477dc79e609503545 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 09:35:38 -0500
+Subject: [PATCH] ARM: msm7x00: desirec: headphone plug and amplifier
+
+The Hero has neither. The plug shows on GPIO 27 (low = in); the amplifier is switched on when the modem asks for it, which nobody
+answered so far.
+---
+ arch/arm/boot/dts/qcom/msm7600-desirec.dts | 14 ++++
+ arch/arm/mach-msm7x00/Kconfig              |  5 ++
+ arch/arm/mach-msm7x00/Makefile             |  1 +
+ arch/arm/mach-msm7x00/smd/desirec_hpamp.c  | 81 ++++++++++++++++++++++
+ 4 files changed, 101 insertions(+)
+ create mode 100644 arch/arm/mach-msm7x00/smd/desirec_hpamp.c
+
+diff --git a/arch/arm/boot/dts/qcom/msm7600-desirec.dts b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+index 7b5d76b..59f4982 100644
+--- a/arch/arm/boot/dts/qcom/msm7600-desirec.dts
++++ b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+@@ -71,6 +71,14 @@
+ 			debounce-interval = <5>;
+ 			wakeup-source;
+ 		};
++
++		headphones {			/* low while a plug is in the 3.5 mm socket */
++			label = "headphones";
++			gpios = <&gpio 27 GPIO_ACTIVE_LOW>;
++			linux,input-type = <EV_SW>;
++			linux,code = <SW_HEADPHONE_INSERT>;
++			debounce-interval = <200>;
++		};
+ 	};
+ 
+ 	reserved-memory {
+@@ -245,6 +253,12 @@
+ 				power-gpios = <&gpio 109 GPIO_ACTIVE_HIGH>;	/* TP_EN */
+ 				wake-gpios = <&gpio 80 GPIO_ACTIVE_HIGH>;
+ 			};
++
++			headphone-amplifier@60 {
++				compatible = "htc,desirec-hpamp";
++				reg = <0x60>;
++				enable-gpios = <&gpio 89 GPIO_ACTIVE_HIGH>;
++			};
+ 		};
+ 
+ 		/* No camera: the sensor is a Samsung S5K3E2FX (0x10), not the Hero's Micron, and has no driver yet. */
+diff --git a/arch/arm/mach-msm7x00/Kconfig b/arch/arm/mach-msm7x00/Kconfig
+index e95e61a..df5fa92 100644
+--- a/arch/arm/mach-msm7x00/Kconfig
++++ b/arch/arm/mach-msm7x00/Kconfig
+@@ -109,6 +109,11 @@ config HERO_RTC
+ 	depends on HERO_RPCROUTER && RTC_CLASS
+ 	default y
+ 
++config DESIREC_HPAMP
++	bool "Droid Eris headphone amplifier, switched by the modem"
++	depends on HERO_RPCROUTER && I2C=y && MACH_DESIREC_DT
++	default y
++
+ config HERO_VIBRATOR
+ 	bool "Hero vibrator (input force feedback over the PMIC RPC)"
+ 	depends on HERO_RPCROUTER && INPUT
+diff --git a/arch/arm/mach-msm7x00/Makefile b/arch/arm/mach-msm7x00/Makefile
+index fd3468e..1aa1aa5 100644
+--- a/arch/arm/mach-msm7x00/Makefile
++++ b/arch/arm/mach-msm7x00/Makefile
+@@ -19,3 +19,4 @@ obj-$(CONFIG_HERO_ACPUCLOCK)	+= acpuclock-hero.o
+ obj-$(CONFIG_HERO_VIBRATOR)	+= smd/hero-vibrator.o
+ obj-$(CONFIG_HERO_CPUIDLE)	+= hero_idle.o
+ obj-$(CONFIG_HERO_SUSPEND)	+= smd/hero_suspend.o
++obj-$(CONFIG_DESIREC_HPAMP)	+= smd/desirec_hpamp.o
+diff --git a/arch/arm/mach-msm7x00/smd/desirec_hpamp.c b/arch/arm/mach-msm7x00/smd/desirec_hpamp.c
+new file mode 100644
+index 0000000..5f327cc
+--- /dev/null
++++ b/arch/arm/mach-msm7x00/smd/desirec_hpamp.c
+@@ -0,0 +1,81 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Headphone amplifier of the HTC Droid Eris: TI TPA6130A2 at I2C 0x60, power on GPIO 89.
++ *
++ * The modem decides when it is needed (sound goes to the headset and something plays) and asks the apps processor with an
++ * RPC call, program 30100003, procedure 1, one word: on or off. Without an answer headphones stay silent.
++ * Source: HTC 2.6.29 drivers/i2c/chips/tpa6130.c (same register values).
++ */
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++
++#include "msm_rpcrouter.h"
++
++#define HEADSET_MTOA_PROG	0x30100003
++#define HEADSET_MTOA_VERS	0
++#define HEADSET_CTL_PROC	1
++
++static struct i2c_client *amp;
++static struct gpio_desc *amp_power;
++static DEFINE_MUTEX(amp_lock);
++
++static int hpamp_set(int on)
++{
++	static const u8 off_cmd[] = { 1, 0xc1 }, on_cmd[] = { 1, 0xc0, 0x3e };	/* control, then volume */
++	int ret;
++
++	mutex_lock(&amp_lock);
++	if (on) {
++		gpiod_set_value_cansleep(amp_power, 1);
++		msleep(10);
++		ret = i2c_master_send(amp, on_cmd, sizeof(on_cmd));
++	} else {
++		ret = i2c_master_send(amp, off_cmd, sizeof(off_cmd));
++		gpiod_set_value_cansleep(amp_power, 0);
++	}
++	mutex_unlock(&amp_lock);
++	dev_info(&amp->dev, "headphone amplifier %s (%d)\n", on ? "on" : "off", ret);
++	return ret < 0 ? ret : 0;
++}
++
++static int hpamp_call(struct msm_rpc_server *server, struct rpc_request_hdr *req, unsigned len)
++{
++	if (req->procedure == HEADSET_CTL_PROC)
++		hpamp_set(!!be32_to_cpu(*(__be32 *)(req + 1)));
++	return 0;
++}
++
++static struct msm_rpc_server hpamp_server = {
++	.prog = HEADSET_MTOA_PROG,
++	.vers = HEADSET_MTOA_VERS,
++	.rpc_call = hpamp_call,
++};
++
++static int hpamp_probe(struct i2c_client *client)
++{
++	amp_power = devm_gpiod_get(&client->dev, "enable", GPIOD_OUT_LOW);
++	if (IS_ERR(amp_power))
++		return dev_err_probe(&client->dev, PTR_ERR(amp_power), "no power pin\n");
++	amp = client;
++	dev_info(&client->dev, "headphone amplifier, modem requests: %d\n", msm_rpc_create_server(&hpamp_server));
++	return 0;
++}
++
++static const struct of_device_id hpamp_of[] = {
++	{ .compatible = "htc,desirec-hpamp" },
++	{ }
++};
++
++static struct i2c_driver hpamp_driver = {
++	.probe = hpamp_probe,
++	.driver = {
++		.name = "desirec-hpamp",
++		.of_match_table = hpamp_of,
++		.suppress_bind_attrs = true,	/* the modem keeps the server for ever */
++	},
++};
++builtin_i2c_driver(hpamp_driver);
+-- 
+2.56.1.windows.2
+
