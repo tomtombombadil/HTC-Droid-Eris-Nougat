@@ -24,10 +24,10 @@ index cf7cc0f..68eaabc 100644
  audio_thread.c
 diff --git a/apps/eris_library.c b/apps/eris_library.c
 new file mode 100644
-index 0000000..05c517a
+index 0000000..6baf2f1
 --- /dev/null
 +++ b/apps/eris_library.c
-@@ -0,0 +1,534 @@
+@@ -0,0 +1,535 @@
 +/*
 + * The songs on the card: read once from their tags, kept in one text file, and in memory while the player runs.
 + * After the card was with a PC only new and changed files are opened again. See eris_ui.h.
@@ -144,7 +144,8 @@ index 0000000..05c517a
 +    int fd = open(LIST, O_RDONLY), n = 0, max = 0;
 +    if (fd < 0)
 +        return -1;
-+    long size = filesize(fd);
++    long size = lseek(fd, 0, SEEK_END);
++    lseek(fd, 0, SEEK_SET);
 +    file_text = malloc(size + 1);
 +    if (!file_text || read(fd, file_text, size) != size)
 +    {
