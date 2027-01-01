@@ -117,9 +117,16 @@ static void note(void)
 	write(fd, s, snprintf(s, sizeof(s), "%u %ld %ld\n", rate, total, xruns));
 	close(fd);
 }
+static long long fed, looked;
 static void clock_card(void)
 {
-	if (st == SND_PCM_STATE_RUNNING && (now() - t0) * rate / 1000000 > appl) { st = SND_PCM_STATE_XRUN; xruns++; note(); }
+	if (st == SND_PCM_STATE_RUNNING && (now() - t0) * rate / 1000000 > appl) {
+		/* whose fault? late: the sound thread slept; tries without data: the player had nothing to give */
+		st = SND_PCM_STATE_XRUN; xruns++; note();
+		fprintf(stderr, "GAP at %lld ms: last sound %lld ms ago, last look %lld ms ago, screen hanging: %d\n", now() / 1000 % 10000000,
+			(now() - fed) / 1000, (now() - looked) / 1000, !access(DIR "stall", F_OK));
+	}
+	looked = now();
 }
 static void on_sigio(int s) { int e = errno; if (cb) cb((snd_async_handler_t *)&cb); errno = e; }
 static void *ticker(void *x)
@@ -186,7 +193,7 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *p, const void *d, snd_pcm_uframes_t 
 	clock_card();
 	if (st == SND_PCM_STATE_XRUN)
 		return -EPIPE;
-	write(raw, d, n * 4); appl += n; total += n;
+	write(raw, d, n * 4); appl += n; total += n; fed = now();
 	if (st == SND_PCM_STATE_PREPARED && appl >= bufsz / 2)
 		snd_pcm_start(p);
 	note();

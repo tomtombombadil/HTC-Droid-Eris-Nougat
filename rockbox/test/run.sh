@@ -55,6 +55,7 @@ tap 100 98; sleep 2; want lit "touched"; shot 19-touched 0
 tap 100 98; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
+grep "^GAP" "$OUT/player.log"
 echo "-- what it printed"; head -60 "$OUT/player.log"
 python3 "$HERE/tones.py" check $E; sound=$?
 route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq | tr "\n" " ")
