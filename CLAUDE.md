@@ -68,6 +68,13 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   **All four passed** 60 s each of checked md5/gzip work (`eris-4148e4dd`, `logs/android3`), 0 PLL or voltage failures. Gain is small: rounds per
   minute 16 > 19, Settings 13.2/11.4 s at 528 MHz, 11.7/10.7 s at 691 MHz. Long-term stability is not proven.
 - At rest with the screen on the CPU is 98 % idle. During the start it swaps a lot (zram), system time up to 47 %: memory is the next thing to improve.
+- **Slow kernel found** (`logs/android6`, build e2efd81 with CONFIG_PROFILING and `profile=4`): with Android running, 78 % of the kernel time of a pipe
+  was in `get_page_from_freelist`: no free unmovable pages, so `try_to_claim_block` scans a 4 MB page block for nearly every page. After
+  `echo 1 > /proc/sys/vm/compact_memory`: 4 MB through a pipe 2.4 > 0.39 s, Settings 10.0/10.3 s (before: 11.4 to 16.0 s). Fix to be tested:
+  `CONFIG_PAGE_BLOCK_MAX_ORDER=6`. HTC's kernel in recovery is the reference for such tests.
+- Did not help: compiling Settings (`cmd package compile -m speed`), dropping caches.
+- PROFILING changes all 77 modules: such a build needs its own `system.img` on the card. Any kernel config change can: compare the modules.
+- Without `hero_crumb.life` Android stays up. The life restart went straight back to Android, not to recovery.
 - **Wi-Fi scan works** (`eris-3b0c7c65`): firmware Rev 4.0.4.3.5 boots, 13 entries in the scan list. **Internet works** (`eris-4148e4dd`, WPA2/CCMP,
   2.4 GHz: address, DNS, HTTPS, clock set from the network). `svc wifi enable` needs `su 0` in the adb shell.
 - Starting any `app_process` command (`am`, `input`, `svc`) takes seconds: allow for that in scripts, and read times from `logcat -b events`.

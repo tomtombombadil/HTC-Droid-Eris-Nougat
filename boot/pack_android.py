@@ -15,10 +15,10 @@ PROPS = {
     "ro.hero.hwc_fb565": None, "ro.hero.hwc_fb_buffers": None,
     "ro.hero.oc_max": None, "ro.hero.camera": "0", "hero.ril.autostart": "0",
 }
-# profile=4: for measuring only, remove again: /proc/profile counts where the kernel spends its time. fake_battery: no battery driver without the modem link.
+# fake_battery: no battery driver without the modem link.
 CMD = ("printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off hero_crumb.smsm=9 hero_crumb.wdog=30 "
        "hero_acpu.oc_khz=691200 hero_mddi.panel_power_off=0 ci_hdrc_hero.vbus_follow=0 "
-       "profile=4 androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
+       "androidboot.hardware=hero androidboot.selinux=permissive androidboot.fake_battery=1 hero.dir=heroart "
        "firmware_class.path=/system/etc/firmware eris.build=")
 
 def change_props(data):
