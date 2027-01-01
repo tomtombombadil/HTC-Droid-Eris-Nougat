@@ -53,7 +53,7 @@ cat > "$W/hello.c" <<'E'
 int main(void) { printf("hello, sound library %s\n", snd_asoundlib_version()); return 0; }
 E
 $T-gcc -mcpu=arm1136j-s -marm -mfloat-abi=soft -fno-pie -no-pie -o "$W/hello" "$W/hello.c" -lasound
-q() { echo "> ${*:2}"; "${@:2}" 2>&1 | tail -n "$1"; echo "= ${PIPESTATUS[0]}"; }
+q() { echo "> ${*:2}"; timeout -k 2 15 "${@:2}" 2>&1 </dev/null | tail -n "$1"; echo "= ${PIPESTATUS[0]}"; }
 Q="qemu-arm -cpu arm1136 $P/ld-linux.so.3 --library-path $P/lib"
 q 6 $Q --list "$W/hello" || true; q 3 $Q "$W/hello" || true
 q 12 $Q --list "$P/rockbox" || true
