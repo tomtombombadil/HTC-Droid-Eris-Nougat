@@ -120,9 +120,19 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   - `mode=0` works (woken by the timer). `mode=1` on `0fc3172a` (`logs/player6`): rc -110, modem state `00010029` has no RUN (0x100).
   - **Cause, seen on MR6's kernel** (`logs/mr6-sleep`): this modem reports RUN only after the first clock exchange (apps TIMEWAIT, modem writes its clock, apps
     TIMEINIT, modem state becomes `00010d29`). After that MR6 cuts the processor's power about 20 times a second with the screen off, cable in, and wakes
-    each time. Patch 14 (`c9cd433`) does the exchange; **built by Actions, not tried on the phone yet: this is the next test.**
-- **On the phone since 2027-01-01 10:18:** `eris-player-boot.img` of `0fc3172a` (patches 11 to 13) and player `ce9c54bc`. Starts, speaker chosen without headphones.
-  Not tried: headphones (amplifier TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; start at low volume), pause on unplug, USB coming
+    each time. Patch 14 does the exchange.
+  - **With it the power is cut and comes back** (`bdea183`, `b9652ac`, `logs/player11`), then the phone stops and restarts by itself after about 100 s. Marks that
+    survive a restart (patches 16 to 18, page at 0x79b000, printed as "before this start") end at stage 12: in or right after the last step, 19.2 > 528 MHz.
+    The watchdog leaves no record. Suspected, not proven: the processor is switched to a clock that does not run. `hero_suspend.speed=1` = HTC's order.
+  - `hero_suspend.mode` is 0 by default until mode 1 works: with 1 an idle, unplugged phone would hang.
+- **On the phone since 2027-01-01 12:42:** `eris-player-boot.img` of `b9652ac8` and player `05672cd1`. Headphones work (Tom), unplugging pauses.
+  Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
+- **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
+- **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
+  Since `05672cd1` a thread of its own (SCHED_FIFO 50) feeds it, 0.19 s in reserve: 168 s with 4 real screen power-downs and menus, 0 gaps (`logs/player10`).
+  The test rig hangs the screen for 0.6 s in a song and fails at a gap; the old player fails it. The panel powers down about 3 s after the key:
+  `/sys/class/graphics/fb0/blank` shows it, `bl_power` does not.
+- Not tried: USB coming
   back after eject and replug (`ci_hdrc_hero.vbus_follow=1`), only `Music` visible on the PC (the rest is hidden + system).
 - Does holding End really switch the phone off? Open question to Tom (restart at about 10:04 on 2027-01-01).
 - MR6 for comparisons: `Install-ErisTestBoot.ps1 -Restore -Force -NoReboot`, then `adb shell "sync; /sbin/reboot"`; adb is root after 31 s, `adb reboot recovery` works.
