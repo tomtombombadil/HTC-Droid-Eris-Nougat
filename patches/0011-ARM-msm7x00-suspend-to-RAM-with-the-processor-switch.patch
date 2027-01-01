@@ -1,4 +1,4 @@
-From 0d8c203b28df2f9041247a7c63471004730a44e8 Mon Sep 17 00:00:00 2001
+From 64bfef74f9bfb772d1313bb2e30eeb87bcbb4135 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 09:01:38 -0500
 Subject: [PATCH] ARM: msm7x00: suspend to RAM with the processor switched off
@@ -10,10 +10,10 @@ for echo mem > /sys/power/state. Keys on pins, messages from the modem and a tim
  arch/arm/mach-msm7x00/Kconfig            |  10 +
  arch/arm/mach-msm7x00/Makefile           |   1 +
  arch/arm/mach-msm7x00/acpuclock-hero.c   |  14 +
- arch/arm/mach-msm7x00/gpio-msm7x00.c     |  52 +++-
+ arch/arm/mach-msm7x00/gpio-msm7x00.c     |  60 +++-
  arch/arm/mach-msm7x00/hero_crumb.c       |  13 +
- arch/arm/mach-msm7x00/smd/hero_suspend.c | 326 +++++++++++++++++++++++
- 7 files changed, 417 insertions(+), 2 deletions(-)
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 354 +++++++++++++++++++++++
+ 7 files changed, 453 insertions(+), 2 deletions(-)
  create mode 100644 arch/arm/mach-msm7x00/smd/hero_suspend.c
 
 diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
@@ -86,10 +86,10 @@ index 119c4a0..d884763 100644
  {
  	return acpu_set_rate(freq_table[index].frequency);
 diff --git a/arch/arm/mach-msm7x00/gpio-msm7x00.c b/arch/arm/mach-msm7x00/gpio-msm7x00.c
-index a61264f..4885ed7 100644
+index a61264f..213988f 100644
 --- a/arch/arm/mach-msm7x00/gpio-msm7x00.c
 +++ b/arch/arm/mach-msm7x00/gpio-msm7x00.c
-@@ -213,13 +213,63 @@ static int g_irq_set_type(struct irq_data *d, unsigned int type)
+@@ -213,13 +213,71 @@ static int g_irq_set_type(struct irq_data *d, unsigned int type)
  	return 0;
  }
  
@@ -134,12 +134,20 @@ index a61264f..4885ed7 100644
 +	}
 +}
 +
-+void hero_gpio_exit_sleep(void)
++/* the first wake pin that fired, or -1; its interrupt is still pending and comes now */
++int hero_gpio_exit_sleep(void)
 +{
 +	unsigned int i;
++	int pin = -1;
 +
-+	for (i = 0; i < ARRAY_SIZE(banks); i++)
++	for (i = 0; i < ARRAY_SIZE(banks); i++) {
++		u32 st = readl(sh[banks[i].g2] + banks[i].st) & wake_en[i];
++
++		if (st && pin < 0)
++			pin = banks[i].first + __ffs(st);
 +		writel(awake_en[i], sh[banks[i].g2] + banks[i].en);
++	}
++	return pin;
 +}
 +
  static const struct irq_chip g_irq_chip = {
@@ -180,10 +188,10 @@ index a7a72bd..e762323 100644
   * loads its number into r0 and goes to hc_vec_common (exception mode: lr, spsr), which switches to
 diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
 new file mode 100644
-index 0000000..612beaa
+index 0000000..e67c291
 --- /dev/null
 +++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,354 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * MSM7x00A suspend to RAM with the apps processor switched off ("power collapse").
@@ -246,7 +254,8 @@ index 0000000..612beaa
 +#define INT_GPIO_GROUPS	3	/* lines 32 and 33: bits 0 and 1 of the second word */
 +
 +void hero_gpio_enter_sleep(u32 *enabled, u32 *edge, u32 *positive);
-+void hero_gpio_exit_sleep(void);
++int hero_gpio_exit_sleep(void);
++void *smem_item(unsigned id, unsigned *size);
 +int hero_acpu_sleep(bool on);
 +void hero_crumb_wdog_sleep(int on);
 +
@@ -282,15 +291,29 @@ index 0000000..612beaa
 +}
 +
 +/* what happened last time: cat /sys/module/hero_suspend/parameters/last */
-+static struct { unsigned int tries, slept; int ret, collapsed; u32 reason, gpio, pending, ticks; } last;
++static struct { unsigned int tries, slept; int ret, collapsed; u32 reason, pending, ticks; int gpio; } last;
 +static int get_last(char *buf, const struct kernel_param *kp)
 +{
-+	return sysfs_emit(buf, "tries %u slept %u ret %d collapsed %d reason 0x%x pin %u pending 0x%x time_ms %u\n",
++	return sysfs_emit(buf, "tries %u slept %u ret %d collapsed %d reason 0x%x pin %d pending 0x%x time_ms %u\n",
 +			  last.tries, last.slept, last.ret, last.collapsed, last.reason, last.gpio, last.pending,
 +			  (u32)div_u64((u64)last.ticks * 1000, 32768));
 +}
 +static const struct kernel_param_ops last_ops = { .get = get_last };
 +module_param_cb(last, &last_ops, NULL, 0444);
++
++/* which blocks of shared memory the modem has set up, number:size */
++static int get_smem(char *buf, const struct kernel_param *kp)
++{
++	unsigned int i, size;
++	int n = 0;
++
++	for (i = 0; i < SMEM_NUM_ITEMS; i++)
++		if (smem_item(i, &size))
++			n += sysfs_emit_at(buf, n, "%u:%u ", i, size);
++	return n + sysfs_emit_at(buf, n, "\n");
++}
++static const struct kernel_param_ops smem_ops = { .get = get_smem };
++module_param_cb(smem, &smem_ops, NULL, 0444);
 +
 +static void __iomem *reset_vector;
 +
@@ -359,13 +382,15 @@ index 0000000..612beaa
 +	struct gpio_smem *pins = smem_find(SMEM_GPIO_INT, sizeof(*pins));
 +	u32 *slow = smem_find(SMEM_SMEM_SLOW_CLOCK_VALUE, 4);
 +	u32 en[2], type[2], pol[2], sel[2], master, enabled[6] = { }, edge[6] = { }, positive[6] = { }, t0, p0, p1;
-+	int i, ret = 0, m = mode;
++	int i, ret = 0, m = mode, pin;
 +
-+	if (m && (!info || !pins || !reset_vector))
++	/* info and pins are optional, as in HTC's kernel: not every modem firmware has them */
++	if (m && !reset_vector)
 +		return -ENODEV;
 +	last.tries++;
 +	last.collapsed = 0;
-+	last.reason = last.gpio = last.pending = last.ticks = 0;
++	last.reason = last.pending = last.ticks = 0;
++	last.gpio = -1;
 +	t0 = slow ? readl(slow) : 0;
 +
 +	hero_crumb_wdog_sleep(1);
@@ -379,15 +404,19 @@ index 0000000..612beaa
 +
 +	hero_gpio_enter_sleep(enabled, edge, positive);
 +	if (m) {
-+		for (i = 0; i < 6; i++) {
++		for (i = 0; pins && i < 6; i++) {
 +			writel(enabled[i], &pins->enabled[i]);
 +			writel(edge[i], &pins->detection[i]);
 +			writel(positive[i], &pins->polarity[i]);
 +		}
-+		writew(0, &pins->num_fired[0]);
-+		writew(0, &pins->num_fired[1]);
-+		writel(0, &info->interrupt_mask);
-+		writel(0, &info->pending_interrupts);
++		if (pins) {
++			writew(0, &pins->num_fired[0]);
++			writew(0, &pins->num_fired[1]);
++		}
++		if (info) {
++			writel(0, &info->interrupt_mask);
++			writel(0, &info->pending_interrupts);
++		}
 +
 +		ret = hs_wait(SMSM_RUN, 0);	/* or the last sleep has not ended well */
 +		if (!ret)
@@ -462,16 +491,23 @@ index 0000000..612beaa
 +		writel(0, A11S_PWRDOWN);
 +		smsm_change_state(SMSM_STATE_APPS, SMSM_PWRC_SUSPEND, SMSM_WFPI);
 +		hs_wait(0, SMSM_RSA);
-+		last.reason = readl(&info->wakeup_reason);
-+		last.gpio = readw(&pins->num_fired[0]) ? readw(&pins->fired[0][0]) :
-+			    readw(&pins->num_fired[1]) ? readw(&pins->fired[1][0]) : 0;
++		if (info)
++			last.reason = readl(&info->wakeup_reason);
++		if (pins && readw(&pins->num_fired[0]))
++			last.gpio = readw(&pins->fired[0][0]);
++		else if (pins && readw(&pins->num_fired[1]))
++			last.gpio = readw(&pins->fired[1][0]);
 +		smsm_change_state(SMSM_STATE_APPS, SMSM_WFPI, SMSM_RUN);
 +		hs_wait(SMSM_RUN, 0);
 +		/* messages that came meanwhile raised no interrupt here */
 +		writel(BIT(INT_A9_M2A_0) | BIT(INT_A9_M2A_5), VIC(VIC_SOFTINT0));
 +	}
 +out_pins:
-+	hero_gpio_exit_sleep();
++	pin = hero_gpio_exit_sleep();
++	if (last.gpio < 0)
++		last.gpio = pin;
++	if (last.gpio >= 0)
++		last.reason |= SMSM_WKUP_REASON_GPIO;
 +	hero_crumb_wdog_sleep(0);
 +	last.ticks = slow ? readl(slow) - t0 : 0;
 +	last.ret = ret;
@@ -488,7 +524,7 @@ index 0000000..612beaa
 +static void hs_finish(void)
 +{
 +	hero_acpu_sleep(false);
-+	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %u pending 0x%x, %u ms\n", mode, last.ret,
++	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %d pending 0x%x, %u ms\n", mode, last.ret,
 +		last.collapsed, last.reason, last.gpio, last.pending, (u32)div_u64((u64)last.ticks * 1000, 32768));
 +}
 +

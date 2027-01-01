@@ -1,0 +1,47 @@
+From 624568931b95dffa568d40fba1bd9cacff3261ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 09:28:53 -0500
+Subject: [PATCH] msm7x00: smd_rpcrouter: keep reading while the devices go to
+ sleep
+
+The thread that reads the modem's answers was frozen first. The clock then asked for the time and waited 5 s for an answer, on the way
+into sleep and again on the way out.
+---
+ arch/arm/mach-msm7x00/smd/smd_rpcrouter.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/smd_rpcrouter.c b/arch/arm/mach-msm7x00/smd/smd_rpcrouter.c
+index e52d87e..a9de6e8 100644
+--- a/arch/arm/mach-msm7x00/smd/smd_rpcrouter.c
++++ b/arch/arm/mach-msm7x00/smd/smd_rpcrouter.c
+@@ -599,11 +599,12 @@ static int rr_read(void *data, int len)
+ 		/* B7a: the reader idles here for as long as the modem has nothing to say
+ 		 * (minutes when idle). An uninterruptible wait put it in D state, where the
+ 		 * hung-task detector (60 s, panic) would fire on the first long silence:
+-		 * wait interruptibly (S state; a kthread gets no signals) and freezably.
++		 * wait interruptibly (S state; a kthread gets no signals). Not freezable: the clock asks the
++		 * modem for the time while the devices go to sleep, and waited 5 s for an answer nobody read.
+ 		 */
+ 		smd_wait_count++;
+ 		wake_up(&smd_wait);
+-		wait_event_freezable(smd_wait, smd_read_avail(smd_channel) >= len);
++		wait_event_interruptible(smd_wait, smd_read_avail(smd_channel) >= len);
+ 		smd_wait_count++;
+ 	}
+ 	return 0;
+@@ -738,11 +739,10 @@ fail_data:
+ /* B7a: the reader was a work item on the ordered "rpcrouter" workqueue that requeued
+  * itself after every message, so an unbound kworker spent its life blocked in
+  * rr_read(). A dedicated thread keeps that wait out of the workqueue pool and lets
+- * it be interruptible and freezable.
++ * it be interruptible.
+  */
+ static int rpcrouter_reader(void *unused)
+ {
+-	set_freezable();
+ 	while (!kthread_should_stop())
+ 		if (rr_read_one())
+ 			break;
+-- 
+2.56.1.windows.2
+
