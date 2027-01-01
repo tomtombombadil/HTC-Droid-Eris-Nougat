@@ -1,0 +1,136 @@
+From 46bf46433be72a90a4db0f8bc987fdfc23aeefda Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 13:06:15 -0500
+Subject: [PATCH] ARM: msm7x00: suspend: restore the peripheral port after
+ waking
+
+Interrupt controller, timers, clocks and the modem's doorbell are mapped as shared devices and were reachable only through
+the peripheral port remap that the bootloader had set. Cutting the power resets it, and after waking every register read
+returned bus leftovers. Save and restore the four remap registers, and say whether the modem answered.
+---
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 54 ++++++++++++++++++++----
+ 1 file changed, 45 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+index e55dd0c..c7636f8 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_suspend.c
++++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+@@ -102,11 +102,11 @@ static u32 hs_limit(void)
+ }
+ 
+ /* what happened last time: cat /sys/module/hero_suspend/parameters/last */
+-static struct { unsigned int tries, slept; int ret, collapsed; u32 reason, pending, ticks; int gpio; } last;
++static struct { unsigned int tries, slept; int ret, collapsed, exit; u32 reason, pending, ticks; int gpio; } last;
+ static int get_last(char *buf, const struct kernel_param *kp)
+ {
+-	return sysfs_emit(buf, "tries %u slept %u ret %d collapsed %d reason 0x%x pin %d pending 0x%x time_ms %u\n",
+-			  last.tries, last.slept, last.ret, last.collapsed, last.reason, last.gpio, last.pending,
++	return sysfs_emit(buf, "tries %u slept %u ret %d collapsed %d exit %d reason 0x%x pin %d pending 0x%x time_ms %u\n",
++			  last.tries, last.slept, last.ret, last.collapsed, last.exit, last.reason, last.gpio, last.pending,
+ 			  (u32)div_u64((u64)last.ticks * 1000, 32768));
+ }
+ static const struct kernel_param_ops last_ops = { .get = get_last };
+@@ -195,8 +195,30 @@ static int hs_power_off(unsigned long unused)
+ 	return 1;	/* still here: something was pending */
+ }
+ 
++/*
++ * ARM1136 memory remap: data, instruction, DMA, peripheral port. Everything from 0x88000000 to 0xd0000000 (interrupts,
++ * timers, clocks, modem doorbell) is reached through the peripheral port only, and our mappings find it just because the
++ * bootloader pointed the port there. The power cut resets that: reads then return whatever was last on the bus.
++ */
++static void hs_ports(u32 *r, bool set)
++{
++	if (set) {
++		asm volatile("mcr p15, 0, %0, c15, c2, 0" : : "r" (r[0]));
++		asm volatile("mcr p15, 0, %0, c15, c2, 1" : : "r" (r[1]));
++		asm volatile("mcr p15, 0, %0, c15, c2, 2" : : "r" (r[2]));
++		asm volatile("mcr p15, 0, %0, c15, c2, 4" : : "r" (r[3]));
++		isb();
++	} else {
++		asm volatile("mrc p15, 0, %0, c15, c2, 0" : "=r" (r[0]));
++		asm volatile("mrc p15, 0, %0, c15, c2, 1" : "=r" (r[1]));
++		asm volatile("mrc p15, 0, %0, c15, c2, 2" : "=r" (r[2]));
++		asm volatile("mrc p15, 0, %0, c15, c2, 4" : "=r" (r[3]));
++	}
++}
++
+ static int hs_collapse(void)
+ {
++	u32 port[4], woke[4];
+ 	u32 old0 = readl(reset_vector), old1 = readl(reset_vector + 4), pmnc, tls = 0;
+ 	int ret;
+ 
+@@ -208,7 +230,17 @@ static int hs_collapse(void)
+ 	hs_wake_code(__pa_symbol(cpu_resume_arm));
+ 	writel(TRACE_PHYS + 0x100, reset_vector + 4);
+ 	readl(reset_vector + 4);
++	hs_ports(port, false);
++	writel(port[3], TRACE(0x30));
++	writel(0, TRACE(0x34));
++	readl(TRACE(0x34));
+ 	ret = cpu_suspend(0, hs_power_off);
++	if (!ret) {
++		/* before anything else touches a register */
++		hs_ports(woke, false);
++		hs_ports(port, true);
++		writel(woke[3], TRACE(0x34));
++	}
+ 	writel(old0, reset_vector);
+ 	writel(old1, reset_vector + 4);
+ 
+@@ -285,7 +317,7 @@ static int hs_enter(suspend_state_t state)
+ 	if (m && !reset_vector)
+ 		return -ENODEV;
+ 	last.tries++;
+-	last.collapsed = 0;
++	last.collapsed = last.exit = 0;
+ 	last.reason = last.pending = last.ticks = 0;
+ 	last.gpio = -1;
+ 	t0 = 0;
+@@ -404,7 +436,8 @@ out_modem:
+ 		writel(0, A11S_CLK_SLEEP_EN);
+ 		writel(0, A11S_PWRDOWN);
+ 		smsm_change_state(SMSM_STATE_APPS, SMSM_PWRC_SUSPEND, SMSM_WFPI);
+-		hs_wait(0, SMSM_RSA);
++		if (hs_wait(0, SMSM_RSA))
++			last.exit |= 1;
+ 		if (info)
+ 			last.reason = readl(&info->wakeup_reason);
+ 		if (pins && readw(&pins->num_fired[0]))
+@@ -412,8 +445,9 @@ out_modem:
+ 		else if (pins && readw(&pins->num_fired[1]))
+ 			last.gpio = readw(&pins->fired[1][0]);
+ 		smsm_change_state(SMSM_STATE_APPS, SMSM_WFPI, SMSM_RUN);
+-		hs_wait(SMSM_RUN, 0);
+-		hs_stage(ST_MODEM);
++		if (hs_wait(SMSM_RUN, 0))
++			last.exit |= 2;
++		hs_stage(last.exit ? 0x70 + last.exit : ST_MODEM);
+ 		/* messages that came meanwhile raised no interrupt here */
+ 		writel(BIT(INT_A9_M2A_0) | BIT(INT_A9_M2A_5), VIC(VIC_SOFTINT0));
+ 	}
+@@ -457,6 +491,8 @@ static void hs_finish(void)
+ 	hero_acpu_mark = NULL;
+ 	hs_stage(ST_SPEED);
+ 	hs_stage(ST_DONE);
++	if (last.collapsed)
++		pr_info("hero_suspend: peripheral port %x, %x after waking, restored\n", readl(TRACE(0x30)), readl(TRACE(0x34)));
+ 	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %d pending 0x%x, %u ms\n", mode, last.ret,
+ 		last.collapsed, last.reason, last.gpio, last.pending, (u32)div_u64((u64)last.ticks * 1000, 32768));
+ }
+@@ -477,9 +513,9 @@ static int __init hero_suspend_init(void)
+ 		pr_info("hero_suspend: before this start: sleep %u stopped at stage 0x%x, %s\n", readl(TRACE(0xc)), readl(TRACE(4)),
+ 			readl(TRACE(8)) == TRACE_WOKE ? "processor was started again" : "processor not started again");
+ 	if (readl(TRACE(0)) == TRACE_MAGIC)
+-		pr_info("hero_suspend: clock cntl/sel/plevel/pll2 %x %x %x %x before, %x %x %x %x after\n", readl(TRACE(0x10)),
++		pr_info("hero_suspend: clock cntl/sel/plevel/pll2 %x %x %x %x before, %x %x %x %x after, port %x %x\n", readl(TRACE(0x10)),
+ 			readl(TRACE(0x14)), readl(TRACE(0x18)), readl(TRACE(0x1c)), readl(TRACE(0x20)), readl(TRACE(0x24)),
+-			readl(TRACE(0x28)), readl(TRACE(0x2c)));
++			readl(TRACE(0x28)), readl(TRACE(0x2c)), readl(TRACE(0x30)), readl(TRACE(0x34)));
+ 	writel(0, TRACE(0));
+ 	reset_vector = ioremap(0, PAGE_SIZE);
+ 	if (!reset_vector)
+-- 
+2.56.1.windows.2
+
