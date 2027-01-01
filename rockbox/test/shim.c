@@ -117,13 +117,24 @@ static void note(void)
 	write(fd, s, snprintf(s, sizeof(s), "%u %ld %ld\n", rate, total, xruns));
 	close(fd);
 }
-static long long fed, looked;
+static long long fed, looked, stopped_at;
+static long stopped;		/* gaps while the whole machine stood still: an idle thread was late as well */
+static void *heart(void *x)
+{
+	sigset_t a;
+
+	sigfillset(&a); pthread_sigmask(SIG_BLOCK, &a, NULL);
+	for (;;) { long long t = now(); usleep(10000); if (now() - t > 110000) stopped_at = now(); }
+}
 static void clock_card(void)
 {
 	if (st == SND_PCM_STATE_RUNNING && (now() - t0) * rate / 1000000 > appl) {
 		/* whose fault? late: the sound thread slept; tries without data: the player had nothing to give */
-		st = SND_PCM_STATE_XRUN; xruns++; note();
-		fprintf(stderr, "GAP at %lld ms: last sound %lld ms ago, last look %lld ms ago, screen hanging: %d\n", now() / 1000 % 10000000,
+		int machine;
+
+		usleep(20000); machine = now() - stopped_at < 250000;
+		st = SND_PCM_STATE_XRUN; if (machine) stopped++; else xruns++; note();
+		fprintf(stderr, "GAP%s at %lld ms: last sound %lld ms ago, last look %lld ms ago, screen hanging: %d\n", machine ? " (the whole machine stood still, not counted)" : "", now() / 1000 % 10000000,
 			(now() - fed) / 1000, (now() - looked) / 1000, !access(DIR "stall", F_OK));
 	}
 	looked = now();
@@ -145,6 +156,7 @@ int snd_pcm_open(snd_pcm_t **h, const char *name, snd_pcm_stream_t s, int mode)
 		real = dlsym(RTLD_NEXT, "snd_pcm_open");
 	fprintf(stderr, "sound device %s\n", name);
 	r = real(h, "null", s, mode); card = *h;
+	{ static pthread_t t; if (!t) pthread_create(&t, NULL, heart, NULL); }
 	raw = my_open(DIR "sound.raw", O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	return r;
 }

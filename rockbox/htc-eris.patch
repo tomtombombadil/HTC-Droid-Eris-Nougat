@@ -2760,7 +2760,7 @@ index 0000000..828380f
 +    return reason & 4 ? 1 : 0;       /* SMSM_WKUP_REASON_GPIO */
 +}
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
-index 10b379b..4ea7f11 100644
+index 10b379b..de78c63 100644
 --- a/firmware/target/hosted/pcm-alsa.c
 +++ b/firmware/target/hosted/pcm-alsa.c
 @@ -56,7 +56,9 @@
@@ -2863,8 +2863,14 @@ index 10b379b..4ea7f11 100644
  }
  
  static void open_hwdev(const char *device, snd_pcm_stream_t mode)
-@@ -557,6 +604,13 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -555,8 +602,19 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+     pthread_mutexattr_t attr;
+     pthread_mutexattr_init(&attr);
      pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
++#ifdef HTC_ERIS
++    /* whoever makes feeder() wait gets its priority until it lets go */
++    pthread_mutexattr_setprotocol(&attr, PTHREAD_PRIO_INHERIT);
++#endif
      pthread_mutex_init(&pcm_mtx, &attr);
  
 +#ifdef HTC_ERIS
@@ -2877,7 +2883,7 @@ index 10b379b..4ea7f11 100644
      /* assign alternative stack for the signal handlers */
      stack_t ss = {
          .ss_sp = signal_stack,
-@@ -585,6 +639,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -585,6 +643,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
      {
          panicf("Unable to install alternative signal stack: %s", strerror(err));
      }
@@ -2885,7 +2891,7 @@ index 10b379b..4ea7f11 100644
  
  #ifdef HAVE_RECORDING
      current_alsa_mode = mode;
-@@ -650,7 +705,7 @@ static void sink_set_freq(uint16_t freq)
+@@ -650,7 +709,7 @@ static void sink_set_freq(uint16_t freq)
      sink_unlock();
  }
  
@@ -2894,7 +2900,7 @@ index 10b379b..4ea7f11 100644
  {
      logf("PCM DMA stop (%d)", snd_pcm_state(handle));
  
-@@ -663,7 +718,7 @@ static void sink_dma_stop(void)
+@@ -663,7 +722,7 @@ static void sink_dma_stop(void)
  #endif
  }
  
@@ -2903,7 +2909,7 @@ index 10b379b..4ea7f11 100644
  {
      logf("PCM DMA start (%p %d)", addr, size);
  
-@@ -731,6 +786,10 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -731,6 +790,10 @@ static void sink_dma_start(const void *addr, size_t size)
                              break;
                          }
                      }
@@ -2914,7 +2920,7 @@ index 10b379b..4ea7f11 100644
                  }
  #endif
                  err = snd_pcm_start(handle);
-@@ -751,6 +810,21 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -751,6 +814,21 @@ static void sink_dma_start(const void *addr, size_t size)
      }
  }
  
