@@ -18,7 +18,10 @@ jobs:
           # a stuck package server once held a run up for more than ten minutes
           A='-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=60'
           timeout 180 sudo apt-get $A update -q || true
-          timeout 400 sudo apt-get $A install -qy --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross zip unzip perl qemu-user libncurses-dev
+          P='gcc-arm-linux-gnueabi libc6-dev-armel-cross zip unzip perl qemu-user libncurses-dev'
+          # short attempts: a new one goes on with what is already there, often from a faster server
+          for i in 1 2 3 4 5 6; do timeout 75 sudo apt-get $A install -qy --download-only --no-install-recommends $P > /dev/null && break; done
+          sudo apt-get $A install -qy --no-install-recommends $P > /dev/null
       - name: Build
         run: bash rockbox/build.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
