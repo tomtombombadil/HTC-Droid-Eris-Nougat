@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 22:00:00 -0500
+Subject: [PATCH 6/6] msm7x00: smd: open the modem channels of the Droid Eris
+
+Its modem keeps the buffers of a channel in an item of their own. The Hero's layout did not match, no channel was
+opened, and the modem reset the phone after we announced an RPC link that did not exist. Also the Eris's place of
+over_vchg in the battery item, which decides whether charging is safe.
+---
+diff --git a/arch/arm/mach-msm7x00/smd/hero_battery.c b/arch/arm/mach-msm7x00/smd/hero_battery.c
+index 59584f1..c23c7f5 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_battery.c
++++ b/arch/arm/mach-msm7x00/smd/hero_battery.c
+@@ -96,7 +96,11 @@ struct htc_batt_info_full {
+ 	s32 level_change;
+ 	u32 sleep_timer_count, OT_led_on, overloading_charge;
+ 	u32 a2m_cable_type;
++#ifdef CONFIG_MACH_DESIREC_DT
++	u32 over_vchg, vchg, reserve4, hv_enabled;	/* Droid Eris: over_vchg comes first, the other three are "reserve" */
++#else
+ 	u32 vchg, over_vchg, reserve4, hv_enabled;	/* exact vendor layout */
++#endif
+ };
+ 
+ static struct {
+diff --git a/arch/arm/mach-msm7x00/smd/smd_private.h b/arch/arm/mach-msm7x00/smd/smd_private.h
+index 0339c1c..b4b63b1 100644
+--- a/arch/arm/mach-msm7x00/smd/smd_private.h
++++ b/arch/arm/mach-msm7x00/smd/smd_private.h
+@@ -344,6 +344,36 @@ uint32_t raw_smsm_get_state(enum smsm_state_item item);
+ extern void msm_init_last_radio_log(struct module *);
+ 
+ #ifdef CONFIG_MSM_SMD_PKG3
++/*
++ * The Droid Eris (MSM7600, AMSS 4410) has v3's item numbers but keeps the two buffers of a channel in an item of
++ * their own, as v4 does. They come right after SMEM_HW_SW_BUILD_ID: HTC's 2.6.29 enum without MSM_N_WAY_SMD.
++ */
++#define SMEM_SMD_FIFO_BASE_ID_7X00	SMEM_SMD_BLOCK_PORT_BASE_ID
++
++static inline int _smd_alloc_channel_split(struct smd_channel *ch)
++{
++	struct smd_shared_v2 *shared2;
++	void *buffer;
++	unsigned size;
++
++	shared2 = smem_item(ID_SMD_CHANNELS + ch->n, &size);
++	if (!shared2 || size != ALIGN(sizeof(*shared2), 8))
++		return -1;
++	buffer = smem_item(SMEM_SMD_FIFO_BASE_ID_7X00 + ch->n, &size);
++	/* two buffers of the same power-of-two size */
++	if (!buffer || size < 2 * 1024 || (size & (size - 1))) {
++		pr_err("smd_alloc_channel() cid %d: no buffer (size %u)\n", ch->n, size);
++		return -1;
++	}
++	size /= 2;
++	ch->send = &shared2->ch0;
++	ch->recv = &shared2->ch1;
++	ch->send_data = buffer;
++	ch->recv_data = buffer + size;
++	ch->fifo_size = size;
++	return 0;
++}
++
+ /*
+  * This allocator assumes an SMD Package v3 which only exists on
+  * MSM7x00 SoC's.
+@@ -352,6 +382,9 @@ static inline int _smd_alloc_channel(struct smd_channel *ch)
+ {
+ 	struct smd_shared_v1 *shared1;
+ 
++	if (!_smd_alloc_channel_split(ch))
++		return 0;
++
+ 	shared1 = smem_alloc(ID_SMD_CHANNELS + ch->n, sizeof(*shared1));
+ 	if (!shared1) {
+ 		pr_err("smd_alloc_channel() cid %d does not exist\n", ch->n);
+-- 
+2.50.0

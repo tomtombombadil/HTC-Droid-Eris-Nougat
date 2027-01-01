@@ -42,10 +42,11 @@ def main():
         ("bin/busybox", 0o100755, pathlib.Path(busybox).read_bytes()),
         ("init", 0o100755, pathlib.Path(init).read_bytes().replace(b"\r\n", b"\n")),
     ])
-    # smsm=9: with the full announcement (RPCINIT, RUN) the Eris modem resets the phone 1.2 s later (test boots 1 to 3)
+    # No hero_crumb.smsm=9 any more: patch 6 opens the modem's channels, so the full announcement should be fine now.
+    # If the phone resets about 1 s after the start again, put it back (test boots 1 to 3).
     cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
            "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
-           "ci_hdrc_hero.vbus_follow=0 hero_crumb.smsm=9 eris.build=" + build + (" " + extra if extra else ""))
+           "ci_hdrc_hero.vbus_follow=0 smd_rpcrouter.trace=1 eris.build=" + build + (" " + extra if extra else ""))
     build_image(zimage, dtb, compress(raw), cmd, "eris-test", out)
 
 def compress(raw):
