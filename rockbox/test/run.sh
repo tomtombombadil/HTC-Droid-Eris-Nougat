@@ -13,9 +13,12 @@ qemu-arm -cpu arm1136 -L "$W/root" -E LD_LIBRARY_PATH=/sd/eris-player/lib -E LD_
 	-E ALSA_CONFIG_PATH=/sd/eris-player/alsa/alsa.conf -E ALSA_CONFIG_DIR=/sd/eris-player/alsa /sd/eris-player/rockbox > "$OUT/player.log" 2>&1 < /dev/null &
 Q=$!
 exec 9<>$E/event0
-ev() { python3 -c 'import struct,sys; a=list(map(int,sys.argv[1:])); sys.stdout.buffer.write(b"".join(struct.pack("<IIHHi",0,0,*a[i:i+3]) for i in range(0,len(a),3)))' "$@" >&9; }
-tap() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0; sleep 0.25; ev 3 57 -1 1 330 0 0 0 0; }
-key() { ev 1 $1 1 0 0 0; sleep 0.15; ev 1 $1 0 0 0 0; }
+# press and release come from one process: a slow machine must not turn a short press into a long one
+ev() { python3 -c 'import struct,sys,time
+for part in " ".join(sys.argv[1:]).split("/"):
+    a=list(map(int,part.split())); sys.stdout.buffer.write(b"".join(struct.pack("<IIHHi",0,0,*a[i:i+3]) for i in range(0,len(a),3))); sys.stdout.buffer.flush(); time.sleep(0.12)' "$@" >&9; }
+tap() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
+key() { ev 1 $1 1 0 0 0 / 1 $1 0 0 0 0; }
 shot() { sleep "$2"; python3 "$HERE/fb2png.py" $E/fb.raw "$OUT/$1.png"; }
 shot 1-start 12
 key 217; key 217; shot 2-search-key-twice 2	# next line, twice
@@ -27,7 +30,7 @@ key 115; shot 7-volume-up 1
 key 217; key 231; shot 8-music-folder 3
 key 231; shot 9-playing 4			# first song, the others follow by themselves
 shot 10-later 10
-shot 11-fourth 5; shot 12-end 9
+sleep 3; key 114; shot 11-fourth 1; sleep 7; key 114; shot 12-end 1	# a key keeps the screen lit
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
