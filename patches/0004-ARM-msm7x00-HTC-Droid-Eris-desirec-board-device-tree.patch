@@ -366,7 +366,7 @@ new file mode 100644
 index 000000000..cee780d93
 --- /dev/null
 +++ b/arch/arm/configs/desirec_defconfig
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,206 @@
 +# CONFIG_LOCALVERSION_AUTO is not set
 +CONFIG_KERNEL_XZ=y
 +CONFIG_AUDIT=y
@@ -553,6 +553,7 @@ index 000000000..cee780d93
 +CONFIG_CRYPTO_CMAC=m
 +CONFIG_DMA_CMA=y
 +CONFIG_CMA_SIZE_MBYTES=24
++CONFIG_PROFILING=y
 +CONFIG_PRINTK_TIME=y
 +# CONFIG_SYMBOLIC_ERRNAME is not set
 +# CONFIG_DEBUG_BUGVERBOSE is not set
