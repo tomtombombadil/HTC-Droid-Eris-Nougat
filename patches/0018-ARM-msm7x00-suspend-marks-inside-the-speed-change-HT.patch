@@ -1,0 +1,169 @@
+From 0087553da2a162c4c505247b31daa3d970f068a8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 12:47:32 -0500
+Subject: [PATCH] ARM: msm7x00: suspend: marks inside the speed change, HTC's
+ order as a choice
+
+After a sleep with the power cut the phone stops while the processor goes from 19.2 to 528 MHz, so hard that the
+watchdog does not fire. hero_suspend.speed=1 raises the speed where HTC's kernel does: before the modem is told.
+---
+ arch/arm/mach-msm7x00/acpuclock-hero.c   | 22 ++++++++++++++++
+ arch/arm/mach-msm7x00/smd/hero_suspend.c | 32 +++++++++++++++++++++++-
+ 2 files changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-msm7x00/acpuclock-hero.c b/arch/arm/mach-msm7x00/acpuclock-hero.c
+index d884763..15a3cdb 100644
+--- a/arch/arm/mach-msm7x00/acpuclock-hero.c
++++ b/arch/arm/mach-msm7x00/acpuclock-hero.c
+@@ -199,6 +199,22 @@ static int get_pmu(char *buf, const struct kernel_param *kp)
+ static const struct kernel_param_ops pmu_ops = { .get = get_pmu };
+ module_param_cb(pmu, &pmu_ops, NULL, 0444);
+ 
++/* set by hero_suspend while it wakes the phone: how far did the speed change get? */
++void (*hero_acpu_mark)(u32 mark);
++static void mark(u32 m)
++{
++	if (hero_acpu_mark)
++		hero_acpu_mark(m);
++}
++
++void hero_acpu_regs(u32 *r)
++{
++	r[0] = readl(A11S_CLK_CNTL);
++	r[1] = readl(A11S_CLK_SEL);
++	r[2] = readl(A11S_VDD_SVS_PLEVEL);
++	r[3] = clk_ctl ? readl(clk_ctl + A11S_CLK_CTL_PLL2_OFF) : 0;
++}
++
+ static int pll_request(unsigned int id, unsigned int on)
+ {
+ 	int rc = msm_proc_comm(PCOM_CLKCTL_RPC_PLL_REQUEST, &id, &on);
+@@ -324,6 +340,7 @@ static int switch_to(const struct acpu_speed *tgt)
+ 		return 0;
+ 	if (strt->pll != ACPU_PLL_TCXO)
+ 		plls |= 1 << strt->pll;
++	mark(0x100);
+ 	if (strt->pll != tgt->pll && tgt->pll != ACPU_PLL_TCXO) {
+ 		rc = pll_request(tgt->pll, 1);
+ 		if (rc < 0) {
+@@ -332,6 +349,7 @@ static int switch_to(const struct acpu_speed *tgt)
+ 		}
+ 		plls |= 1 << tgt->pll;
+ 	}
++	mark(0x200);
+ 	if (tgt->vdd > cur->vdd) {
+ 		rc = set_vdd(tgt->vdd);
+ 		if (rc < 0) {
+@@ -384,15 +402,19 @@ static int switch_to(const struct acpu_speed *tgt)
+ 				goto out;
+ 			}
+ 		}
++		mark(0x300 + (cur - acpu_tbl));
+ 		set_div(cur);
++		mark(0x400 + (cur - acpu_tbl));
+ 		cur_speed = cur;
+ 		n_steps++;
+ 		loops_per_jiffy = cpufreq_scale(lpj_ref, lpj_ref_khz, cur->a11clk_khz);
+ 		udelay(ACPU_SWITCH_TIME_US);
+ 	}
+ 	n_switch++;
++	mark(0x500);
+ 
+ 	ebi1_follow(tgt);
++	mark(0x600);
+ 
+ 	plls &= ~(1 << tgt->pll);
+ 	for (pll = ACPU_PLL_0; pll <= ACPU_PLL_2; pll++)
+diff --git a/arch/arm/mach-msm7x00/smd/hero_suspend.c b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+index 95120b1..e55dd0c 100644
+--- a/arch/arm/mach-msm7x00/smd/hero_suspend.c
++++ b/arch/arm/mach-msm7x00/smd/hero_suspend.c
+@@ -63,6 +63,8 @@ void hero_gpio_enter_sleep(u32 *enabled, u32 *edge, u32 *positive);
+ int hero_gpio_exit_sleep(void);
+ void *smem_item(unsigned id, unsigned *size);
+ int hero_acpu_sleep(bool on);
++void hero_acpu_regs(u32 *r);
++extern void (*hero_acpu_mark)(u32 mark);
+ void hero_crumb_wdog_sleep(int on);
+ 
+ struct gpio_smem {
+@@ -75,6 +77,9 @@ struct gpio_smem {
+ 
+ static int mode;
+ module_param(mode, int, 0644);
++/* after the power was cut: 0 = raise the speed when everything else is back, 1 = at once, before the modem hears of it (HTC) */
++static int speed;
++module_param(speed, int, 0644);
+ static unsigned int max_s;
+ module_param(max_s, uint, 0644);
+ 
+@@ -141,6 +146,18 @@ static void hs_stage(u32 stage)
+ 	readl(TRACE(4));
+ }
+ 
++/* the clock registers, at 0x10 before the sleep and at 0x20 after waking */
++static void hs_regs(unsigned int off)
++{
++	u32 r[4];
++	int i;
++
++	hero_acpu_regs(r);
++	for (i = 0; i < 4; i++)
++		writel(r[i], TRACE(off + 4 * i));
++	readl(TRACE(off));
++}
++
+ static void hs_wake_code(u32 resume)
+ {
+ 	static const u32 code[] = {
+@@ -341,9 +358,11 @@ static int hs_enter(suspend_state_t state)
+ 		writel(1, A11S_PWRDOWN);
+ 		writel(0, A11S_STANDBY_CTL);
+ 		writel(0, A11RAMBACKBIAS);
++		hs_regs(0x10);
+ 		hs_stage(ST_POWER_OFF);
+ 		last.collapsed = hs_collapse();
+ 		hs_stage(ST_BACK);
++		hs_regs(0x20);
+ 	} else {
+ 		if (hs_limit()) {
+ 			writel(0, GPT(8));
+@@ -374,6 +393,11 @@ static int hs_enter(suspend_state_t state)
+ 		writel(en[i], VIC(VIC_ENSET0 + 4 * i));
+ 	writel(1, DGT(8));		/* the clock; the tick is set up by its own resume */
+ 	hs_stage(ST_IRQS);
++	if (m && speed && last.collapsed) {
++		hero_acpu_mark = hs_stage;
++		hero_acpu_sleep(false);
++		hero_acpu_mark = NULL;
++	}
+ 
+ out_modem:
+ 	if (m) {
+@@ -428,7 +452,9 @@ static int hs_prepare(void)
+ static void hs_finish(void)
+ {
+ 	hs_stage(ST_DEVICES);
++	hero_acpu_mark = hs_stage;
+ 	hero_acpu_sleep(false);
++	hero_acpu_mark = NULL;
+ 	hs_stage(ST_SPEED);
+ 	hs_stage(ST_DONE);
+ 	pr_info("hero_suspend: mode %d ret %d collapsed %d reason 0x%x pin %d pending 0x%x, %u ms\n", mode, last.ret,
+@@ -448,8 +474,12 @@ static int __init hero_suspend_init(void)
+ 	if (!of_machine_is_compatible("htc,desirec"))
+ 		return 0;
+ 	if (readl(TRACE(0)) == TRACE_MAGIC)
+-		pr_info("hero_suspend: before this start: sleep %u stopped at stage %u, %s\n", readl(TRACE(0xc)), readl(TRACE(4)),
++		pr_info("hero_suspend: before this start: sleep %u stopped at stage 0x%x, %s\n", readl(TRACE(0xc)), readl(TRACE(4)),
+ 			readl(TRACE(8)) == TRACE_WOKE ? "processor was started again" : "processor not started again");
++	if (readl(TRACE(0)) == TRACE_MAGIC)
++		pr_info("hero_suspend: clock cntl/sel/plevel/pll2 %x %x %x %x before, %x %x %x %x after\n", readl(TRACE(0x10)),
++			readl(TRACE(0x14)), readl(TRACE(0x18)), readl(TRACE(0x1c)), readl(TRACE(0x20)), readl(TRACE(0x24)),
++			readl(TRACE(0x28)), readl(TRACE(0x2c)));
+ 	writel(0, TRACE(0));
+ 	reset_vector = ioremap(0, PAGE_SIZE);
+ 	if (!reset_vector)
+-- 
+2.56.1.windows.2
+
