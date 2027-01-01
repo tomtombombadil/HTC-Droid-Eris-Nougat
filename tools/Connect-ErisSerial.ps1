@@ -17,10 +17,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Port) {
-    # Linux's serial gadget: vendor 0525, product a4a7
+    # Linux's serial gadget: 0525:a4a7, with the USB drive next to it (from patch 9 on) 1d6b:0106
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     do {
-        $device = Get-CimInstance Win32_SerialPort -Filter "PNPDeviceID LIKE '%VID_0525&PID_A4A7%'" | Select-Object -First 1
+        $device = Get-CimInstance Win32_SerialPort -Filter "PNPDeviceID LIKE '%VID_0525&PID_A4A7%' OR PNPDeviceID LIKE '%VID_1D6B&PID_0106%'" | Select-Object -First 1
         if ($device) { $Port = $device.DeviceID; break }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)

@@ -46,7 +46,7 @@ def main():
     # If the phone resets about 1 s after the start again, put it back (test boots 1 to 3).
     cmd = ("console=tty0 printk.devkmsg=on no_console_suspend=1 panic=1 nohz=off highres=off consoleblank=0 "
            "hero_crumb.wdog=30 hero_crumb.life=600 hero_acpu.enable=0 hero_mddi.panel_power_off=0 "
-           "ci_hdrc_hero.vbus_follow=0 smd_rpcrouter.trace=1 eris.build=" + build + (" " + extra if extra else ""))
+           "ci_hdrc_hero.vbus_follow=0 smd_rpcrouter.trace=1 g_acm_ms.removable=1 eris.build=" + build + (" " + extra if extra else ""))
     build_image(zimage, dtb, compress(raw), cmd, "eris-test", out)
 
 def compress(raw):

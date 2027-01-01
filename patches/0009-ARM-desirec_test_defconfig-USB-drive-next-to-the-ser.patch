@@ -1,0 +1,27 @@
+From 1f05bf098001504519892f089f372b24afb43795 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 08:39:33 -0500
+Subject: [PATCH] ARM: desirec_test_defconfig: USB drive next to the serial
+ port
+
+The music player lends the SD card to the PC. g_acm_ms.removable=1 is needed: without a file the drive must start empty.
+---
+ arch/arm/configs/desirec_test_defconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
+index 5a3b262..6487cf7 100644
+--- a/arch/arm/configs/desirec_test_defconfig
++++ b/arch/arm/configs/desirec_test_defconfig
+@@ -133,7 +133,7 @@ CONFIG_DRM=y
+ CONFIG_DRM_FBDEV_EMULATION=y
+ CONFIG_DRM_HERO_MDDI=y
+ CONFIG_LOGO=y
+-CONFIG_USB_G_SERIAL=y
++CONFIG_USB_G_ACM_MS=y
+ CONFIG_DEBUG_FS=y
+ CONFIG_IKCONFIG=y
+ CONFIG_IKCONFIG_PROC=y
+-- 
+2.56.1.windows.2
+

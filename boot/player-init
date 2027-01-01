@@ -19,11 +19,15 @@ echo 1 > /sys/class/leds/green/brightness 2>/dev/null
 
 T=/dev/tty0
 P=/sd/eris-player
+# the card: its first partition, or the whole card if it has none
+mount_sd() {
+	for d in /dev/mmcblk0p1 /dev/mmcblk0; do
+		[ -b $d ] && mount -t vfat -o noatime,utf8 $d /sd 2>/dev/null && return 0
+	done; return 1
+}
 i=0
 while [ ! -f $P/rockbox ] && [ $i -lt 20 ]; do
-	for d in /dev/mmcblk0p1 /dev/mmcblk0; do
-		[ -b $d ] && mount -t vfat -o noatime,utf8 $d /sd 2>/dev/null && break
-	done
+	mount_sd
 	i=$((i + 1)); sleep 1
 done
 
@@ -48,10 +52,34 @@ for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo 
 
 ln -s $P/ld-linux.so.3 /lib/ld-linux.so.3
 export LD_LIBRARY_PATH=$P/lib HOME=/tmp ALSA_CONFIG_PATH=$P/alsa/alsa.conf ALSA_CONFIG_DIR=$P/alsa
+# USB drive: the PC gets the whole card, so nothing here may use it meanwhile. Asked for with a file /tmp/usb and the end of
+# the player. Over when the PC ejects the drive, the cable is pulled or somebody removes /tmp/usb.
+console() { for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name && echo $1 > $v/bind; done; }
+usb_drive() {
+	cd /; L=$(find /sys/devices -name file | grep lun | head -n 1)
+	sync
+	if [ -z "$L" ] || ! umount /sd; then echo "usb drive: no ($L)" >> /tmp/player.log; return; fi
+	echo /dev/mmcblk0 > $L
+	console 1
+	printf '\033[2J\033[H\n\n  Connected to PC.\n\n  Copy music to the Music folder,\n  then eject the drive on the PC.\n' > $T
+	echo "usb drive: on at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
+	out=0
+	while [ -e /tmp/usb ] && [ -n "$(cat $L)" ] && [ $out -lt 3 ]; do
+		if [ "$(cat /sys/class/power_supply/usb/online 2>/dev/null)" = 0 ]; then out=$((out + 1)); else out=0; fi
+		sleep 1
+	done
+	echo "usb drive: off at $(cut -d' ' -f1 /proc/uptime) s, cable out for $out s" >> /tmp/player.log
+	# without an eject the PC still holds the medium: let go by force
+	[ -n "$(cat $L)" ] && echo 1 > ${L%file}forced_eject
+	i=0; while ! mount_sd && [ $i -lt 10 ]; do i=$((i + 1)); sleep 1; done
+	console 0
+}
+
 # three starts at most; /tmp/noplayer (from the serial shell) keeps it from starting again
 n=0
 while [ $n -lt 3 ] && [ ! -e /tmp/end ]; do
 	while [ -e /tmp/noplayer ]; do sleep 1; done
+	if [ -e /tmp/usb ]; then usb_drive; rm -f /tmp/usb; n=0; fi
 	n=$((n + 1)); echo "start $n at $(cut -d' ' -f1 /proc/uptime) s" >> /tmp/player.log
 	cd /sd; $P/rockbox >> /tmp/player.log 2>&1 &
 	echo $! > /tmp/pid; wait $!
