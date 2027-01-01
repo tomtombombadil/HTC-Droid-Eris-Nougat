@@ -1,0 +1,56 @@
+From e5dbc3ffb689b2f485f17d33ff5602d7c2564b7b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 08:49:26 -0500
+Subject: [PATCH] ARM: msm7x00: desirec: switch the phone off
+
+Linux could only restart. Ask the modem to cut the power, like HTC's kernel.
+---
+ arch/arm/mach-msm7x00/board-desirec.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/arch/arm/mach-msm7x00/board-desirec.c b/arch/arm/mach-msm7x00/board-desirec.c
+index 2723349..905dd2a 100644
+--- a/arch/arm/mach-msm7x00/board-desirec.c
++++ b/arch/arm/mach-msm7x00/board-desirec.c
+@@ -23,8 +23,10 @@
+ #include <linux/irqchip.h>
+ #include <linux/clocksource.h>
+ #include <linux/clk-provider.h>
++#include <linux/delay.h>
+ #include <linux/memblock.h>
+ #include <linux/moduleparam.h>
++#include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/reboot.h>
+@@ -228,6 +230,27 @@ static void desirec_restart(enum reboot_mode mode, const char *cmd)
+ 	hero_crumb_jump0();
+ }
+ 
++/*
++ * Switch the phone off, as the vendor's msm_pm_power_off() does: the modem owns the power chip. It may refuse, for example with
++ * a charger connected; the restart that follows after 5 s then is better than a phone that is on and looks off.
++ */
++#define PCOM_POWER_DOWN		10
++
++static void desirec_power_off(void)
++{
++	pr_emerg("switching off\n");
++	msm_proc_comm(PCOM_POWER_DOWN, NULL, NULL);
++	mdelay(5000);
++	pr_emerg("still on: restart\n");
++	desirec_restart(REBOOT_COLD, NULL);
++}
++
++static int __init desirec_power_off_init(void)
++{
++	return of_machine_is_compatible("htc,desirec") ? register_platform_power_off(desirec_power_off) : 0;
++}
++device_initcall(desirec_power_off_init);
++
+ static const char *const desirec_dt_compat[] __initconst = { "htc,desirec", NULL };
+ 
+ DT_MACHINE_START(DESIREC_DT, "HTC Droid Eris (desirec)")
+-- 
+2.56.1.windows.2
+

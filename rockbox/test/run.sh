@@ -19,20 +19,29 @@ for part in " ".join(sys.argv[1:]).split("/"):
     a=list(map(int,part.split())); sys.stdout.buffer.write(b"".join(struct.pack("<IIHHi",0,0,*a[i:i+3]) for i in range(0,len(a),3))); sys.stdout.buffer.flush(); time.sleep(0.12)' "$@" >&9; }
 tap() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
 key() { ev 1 $1 1 0 0 0 / 1 $1 0 0 0 0; }
+ball() { ev 2 1 $1 0 0 0; }			# 1 = one line down
+drag() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 54 $(($2 + ($3 - $2) / 2)) 0 0 0 / 3 54 $(($3 * 2)) 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
 shot() { sleep "$2"; python3 "$HERE/fb2png.py" $E/fb.raw "$OUT/$1.png"; }
-shot 1-start 12
-key 217; key 217; shot 2-search-key-twice 2	# next line, twice
-key 139; shot 3-menu-key 2			# back up one
-tap 100 70; shot 4-tap 4
-key 158; shot 5-back 3
-key 28; key 231; shot 6-call-key 5
-key 115; shot 7-volume-up 1
-key 217; key 231; shot 8-music-folder 3
-key 231; shot 9-playing 4			# first song, the others follow by themselves
-shot 10-later 10
-sleep 3; key 114; shot 11-fourth 1; sleep 12; key 114; shot 12-end 1	# a key keeps the screen lit
+# the songs by title: 1 (wav), Apple (flac), Middle (opus), Zebra (mp3), Über allem (ogg)
+shot 01-start 14
+tap 100 54; shot 02-music 2			# row 1: Music
+tap 100 186; shot 03-albums 3			# row 4: Albums
+tap 100 54; shot 04-album 3			# the first one
+key 158; key 139; ball 1; shot 05-back-twice 2	# Back, Menu, one line down
+key 102; tap 100 54; tap 100 54; shot 06-covers 4	# Home, Music, Covers
+key 172; tap 100 142; shot 07-settings 2
+tap 100 142; shot 08-equalizer 2
+tap 100 98; shot 09-more-bass 2; tap 100 54; key 158
+key 217; shot 10-songs 2			# Search key: all songs
+tap 100 54; shot 11-now-playing 4		# the others follow by themselves
+key 115; shot 12-volume 1
+shot 13-later 3
+key 158; shot 14-mini-player 2
+key 172; shot 15-home-playing 2
+tap 100 98; shot 16-add-music 2; key 172
+sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 echo "-- what it printed"; head -60 "$OUT/player.log"
 python3 "$HERE/tones.py" check $E; sound=$?
-[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 12 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 3 ]
+[ $alive = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 17 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

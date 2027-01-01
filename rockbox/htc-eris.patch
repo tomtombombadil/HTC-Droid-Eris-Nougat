@@ -1,8 +1,19 @@
 diff --git a/apps/SOURCES b/apps/SOURCES
-index cf7cc0f..fb96d85 100644
+index cf7cc0f..68eaabc 100644
 --- a/apps/SOURCES
 +++ b/apps/SOURCES
-@@ -160,7 +160,7 @@ radio/radioart.c
+@@ -50,6 +50,10 @@ playlist_catalog.c
+ playlist_viewer.c
+ plugin.c
+ root_menu.c
++#ifdef HTC_ERIS
++eris_ui.c
++eris_library.c
++#endif
+ screens.c
+ settings.c
+ settings_list.c
+@@ -160,7 +164,7 @@ radio/radioart.c
  #endif
  #endif
  
@@ -11,6 +22,1888 @@ index cf7cc0f..fb96d85 100644
  audio_path.c
  #endif /* INPUT_SRC_CAPS != 0 */
  audio_thread.c
+diff --git a/apps/eris_library.c b/apps/eris_library.c
+new file mode 100644
+index 0000000..05c517a
+--- /dev/null
++++ b/apps/eris_library.c
+@@ -0,0 +1,534 @@
++/*
++ * The songs on the card: read once from their tags, kept in one text file, and in memory while the player runs.
++ * After the card was with a PC only new and changed files are opened again. See eris_ui.h.
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the GNU General
++ * Public License as published by the Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version. Distributed WITHOUT WARRANTY OF ANY KIND.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++#include "config.h"
++#include "string-extra.h"
++#include "system.h"
++#include "kernel.h"
++#include "file.h"
++#include "dir.h"
++#include "metadata.h"
++#include "albumart.h"
++#include "bmp.h"
++#include "jpeg_load.h"
++#include "eris_ui.h"
++
++#define MUSIC       "/Music"
++#define LIST        ROCKBOX_DIR "/eris-library.txt"
++#define LIST_NEW    ROCKBOX_DIR "/eris-library.new"
++#define CHANGED     ROCKBOX_DIR "/eris-changed"
++#define COVERS      ROCKBOX_DIR "/eris-covers"
++#define FIRST_LINE  "eris library 1"
++#define FIELDS      9       /* path size time title artist album album-artist disc track */
++#define KEEP        24      /* covers in memory */
++
++static char *file_text;             /* the strings of all songs point into this */
++static struct lib_song *songs;
++static struct lib_album *albums;
++static struct lib_artist *artists;
++static int *by_title, *by_album, *by_path;
++static int n_songs, n_albums, n_artists;
++
++struct line { char *f[FIELDS]; };
++static struct line *lines;          /* sorted like the file: by path, while looking for songs */
++
++static struct { char *dir, *file, *name; } lists[200];
++static int n_lists;
++
++static struct { int album; long used; fb_data *pix; } kept[KEEP];
++
++/* ---------------------------------------------------------------- order */
++
++const char *lib_sortname(const char *s)
++{
++    return !strncasecmp(s, "the ", 4) && s[4] ? s + 4 : s;
++}
++
++static int cmp_name(const char *a, const char *b)
++{
++    int d = strcasecmp(lib_sortname(a), lib_sortname(b));
++    return d ? d : strcmp(a, b);
++}
++
++/* while sorting, a song still is its line */
++static int cmp_line(const void *a, const void *b)
++{
++    const struct line *x = a, *y = b;
++    int d = cmp_name(x->f[6], y->f[6]);
++    if (!d)
++        d = cmp_name(x->f[5], y->f[5]);
++    if (!d)
++        d = atoi(x->f[7]) - atoi(y->f[7]);
++    if (!d)
++        d = atoi(x->f[8]) - atoi(y->f[8]);
++    return d ? d : strcasecmp(x->f[0], y->f[0]);
++}
++
++static int cmp_line_path(const void *a, const void *b)
++{
++    return strcmp(((const struct line *)a)->f[0], ((const struct line *)b)->f[0]);
++}
++
++static int cmp_title(const void *a, const void *b)
++{
++    int d = cmp_name(songs[*(const int *)a].title, songs[*(const int *)b].title);
++    return d ? d : *(const int *)a - *(const int *)b;
++}
++
++static int cmp_album(const void *a, const void *b)
++{
++    int d = cmp_name(albums[*(const int *)a].name, albums[*(const int *)b].name);
++    return d ? d : *(const int *)a - *(const int *)b;
++}
++
++static int cmp_path(const void *a, const void *b)
++{
++    return strcmp(songs[*(const int *)a].path, songs[*(const int *)b].path);
++}
++
++/* ---------------------------------------------------------------- the file */
++
++static void forget(void)
++{
++    for (int i = 0; i < n_albums; i++)
++        free(albums[i].thumb);
++    for (int i = 0; i < KEEP; i++)
++        kept[i].album = -1;
++    free(songs); free(albums); free(artists); free(by_title); free(by_album); free(by_path); free(file_text); free(lines);
++    songs = NULL; albums = NULL; artists = NULL; by_title = by_album = by_path = NULL; file_text = NULL; lines = NULL;
++    n_songs = n_albums = n_artists = 0;
++}
++
++/* the file into lines[]; returns how many, -1 if there is no good file */
++static int read_lines(void)
++{
++    int fd = open(LIST, O_RDONLY), n = 0, max = 0;
++    if (fd < 0)
++        return -1;
++    long size = filesize(fd);
++    file_text = malloc(size + 1);
++    if (!file_text || read(fd, file_text, size) != size)
++    {
++        close(fd);
++        return -1;
++    }
++    close(fd);
++    file_text[size] = 0;
++    for (char *p = file_text; *p; p++)
++        max += *p == '\n';
++    char *p = strchr(file_text, '\n');
++    if (!p || strncmp(file_text, FIRST_LINE, strlen(FIRST_LINE)))
++        return -1;
++    lines = malloc((max + 1) * sizeof(*lines));
++    if (!lines)
++        return -1;
++    for (p++; *p && n < max; n++)
++    {
++        char *end = strchr(p, '\n');
++        if (!end)
++            break;
++        *end = 0;
++        int k = 0;
++        for (char *q = p; q && k < FIELDS; k++)
++        {
++            lines[n].f[k] = q;
++            q = strchr(q, '\t');
++            if (q)
++                *q++ = 0;
++        }
++        if (k < FIELDS)
++            n--;
++        p = end + 1;
++    }
++    return n;
++}
++
++static void load(void)
++{
++    forget();
++    int n = read_lines();
++    if (n <= 0)
++    {
++        forget();
++        return;
++    }
++    qsort(lines, n, sizeof(*lines), cmp_line);
++    songs = calloc(n, sizeof(*songs));
++    albums = calloc(n, sizeof(*albums));
++    artists = calloc(n, sizeof(*artists));
++    by_title = malloc(n * sizeof(int));
++    by_album = malloc(n * sizeof(int));
++    by_path = malloc(n * sizeof(int));
++    if (!songs || !albums || !artists || !by_title || !by_album || !by_path)
++    {
++        forget();
++        return;
++    }
++    for (int i = 0; i < n; i++)
++    {
++        char **f = lines[i].f;
++        struct lib_album *a = n_albums ? &albums[n_albums - 1] : NULL;
++        if (!a || strcasecmp(a->name, f[5]) || strcasecmp(a->artist, f[6]))
++        {
++            struct lib_artist *r = n_artists ? &artists[n_artists - 1] : NULL;
++            if (!r || strcasecmp(r->name, f[6]))
++            {
++                r = &artists[n_artists++];
++                r->name = f[6];
++                r->first = n_albums;
++            }
++            r->n++;
++            a = &albums[n_albums++];
++            a->name = f[5];
++            a->artist = f[6];
++            a->first = i;
++        }
++        a->n++;
++        songs[i] = (struct lib_song){ f[0], f[3], f[4], f[5], n_albums - 1, atoi(f[8]) };
++        by_title[i] = by_path[i] = i;
++    }
++    n_songs = n;
++    for (int i = 0; i < n_albums; i++)
++        by_album[i] = i;
++    qsort(by_title, n_songs, sizeof(int), cmp_title);
++    qsort(by_path, n_songs, sizeof(int), cmp_path);
++    qsort(by_album, n_albums, sizeof(int), cmp_album);
++    free(lines);
++    lines = NULL;
++}
++
++/* ---------------------------------------------------------------- looking for songs */
++
++static struct { int out, n_old, songs, opened; long shown; } look;
++
++static void put(const char *s, const char *otherwise, char end)
++{
++    char b[260];
++    int n = 0;
++    if (!s || !*s)
++        s = otherwise;
++    while (*s && n < (int)sizeof(b) - 2)
++    {
++        b[n++] = (unsigned char)*s < ' ' ? ' ' : *s;
++        s++;
++    }
++    /* not in the middle of a letter */
++    if (*s)
++        while (n > 0 && ((unsigned char)b[n - 1] & 0x80))
++            if (((unsigned char)b[--n] & 0xc0) == 0xc0)
++                break;
++    b[n++] = end;
++    write(look.out, b, n);
++}
++
++static void one_song(const char *path, long size, long mtime)
++{
++    static struct mp3entry id3;
++    char key[32], title[160];
++    struct line want = { { (char *)path } }, *old = NULL;
++
++    snprintf(key, sizeof(key), "%ld", size);
++    if (look.n_old > 0)
++        old = bsearch(&want, lines, look.n_old, sizeof(*lines), cmp_line_path);
++    if (old && !strcmp(old->f[1], key) && atol(old->f[2]) == mtime)
++    {
++        for (int i = 0; i < FIELDS; i++)
++        {
++            write(look.out, old->f[i], strlen(old->f[i]));
++            write(look.out, i < FIELDS - 1 ? "\t" : "\n", 1);
++        }
++        look.songs++;
++        return;
++    }
++    int fd = open(path, O_RDONLY);
++    if (fd < 0)
++        return;
++    bool good = get_metadata(&id3, fd, path);
++    close(fd);
++    look.opened++;
++    if (!good)
++        return;
++    strlcpy(title, strrchr(path, '/') + 1, sizeof(title));
++    char *dot = strrchr(title, '.');
++    if (dot)
++        *dot = 0;
++    write(look.out, path, strlen(path));
++    fdprintf(look.out, "\t%ld\t%ld\t", size, mtime);
++    put(id3.title, title, '\t');
++    put(id3.artist, "Unknown artist", '\t');
++    put(id3.album, "Unknown album", '\t');
++    put(id3.albumartist && *id3.albumartist ? id3.albumartist : id3.artist, "Unknown artist", '\t');
++    fdprintf(look.out, "%d\t%d\n", MAX(0, id3.discnum), MAX(0, id3.tracknum));
++    look.songs++;
++}
++
++static void walk(char *path, size_t room)
++{
++    size_t len = strlen(path);
++    DIR *d = len < room - 2 ? opendir(path) : NULL;
++    struct dirent *e;
++
++    if (!d)
++        return;
++    while ((e = readdir(d)))
++    {
++        const char *name = (const char *)e->d_name;
++        if (name[0] == '.' || !strcasecmp(name, "System Volume Information"))
++            continue;
++        struct dirinfo info = dir_get_info(d, e);
++        if (len + 1 + strlen(name) >= room || strpbrk(name, "\t\n"))
++            continue;
++        path[len] = '/';
++        strcpy(path + len + 1, name);
++        const char *dot = strrchr(name, '.');
++        if (info.attribute & ATTR_DIRECTORY)
++            walk(path, room);
++        else if (dot && (!strcasecmp(dot, ".m3u") || !strcasecmp(dot, ".m3u8")))
++            ;
++        else if (probe_file_format(name) != AFMT_UNKNOWN)
++            one_song(path, (long)info.size, (long)info.mtime);
++        path[len] = 0;
++        if (TIME_AFTER(current_tick, look.shown + HZ / 2))
++        {
++            char t[48];
++            look.shown = current_tick;
++            snprintf(t, sizeof(t), "%d songs", look.songs);
++            eris_ui_message("Reading your music", t);
++        }
++        yield();
++    }
++    closedir(d);
++}
++
++static void find_lists(const char *dir)
++{
++    DIR *d = opendir(dir);
++    struct dirent *e;
++
++    while (d && (e = readdir(d)) && n_lists < (int)ARRAYLEN(lists))
++    {
++        const char *name = (const char *)e->d_name, *dot = strrchr(name, '.');
++        if (name[0] == '.' || !dot || (strcasecmp(dot, ".m3u") && strcasecmp(dot, ".m3u8")))
++            continue;
++        lists[n_lists].dir = strdup(dir);
++        lists[n_lists].file = strdup(name);
++        lists[n_lists].name = strdup(name);
++        lists[n_lists].name[dot - name] = 0;
++        n_lists++;
++    }
++    if (d)
++        closedir(d);
++}
++
++void lib_update(void)
++{
++    static char path[MAX_PATH];
++
++    eris_ui_message("Reading your music", "");
++    forget();
++    memset(&look, 0, sizeof(look));
++    look.shown = current_tick;
++    look.n_old = read_lines();
++    if (look.n_old > 1)
++        qsort(lines, look.n_old, sizeof(*lines), cmp_line_path);
++    look.out = open(LIST_NEW, O_WRONLY | O_CREAT | O_TRUNC, 0666);
++    if (look.out >= 0)
++    {
++        fdprintf(look.out, "%s\n", FIRST_LINE);
++        strcpy(path, MUSIC);
++        walk(path, sizeof(path));
++        close(look.out);
++        remove(LIST);
++        rename(LIST_NEW, LIST);
++        remove(CHANGED);
++    }
++    printf("library: %d songs, %d opened, %d were known\n", look.songs, look.opened, look.n_old);
++    load();
++}
++
++void lib_mark_changed(void)
++{
++    int fd = open(CHANGED, O_WRONLY | O_CREAT | O_TRUNC, 0666);
++    if (fd >= 0)
++        close(fd);
++}
++
++void lib_start(void)
++{
++    for (int i = 0; i < KEEP; i++)
++        kept[i].album = -1;
++    if (!dir_exists(MUSIC))
++        mkdir(MUSIC);
++    if (!dir_exists(COVERS))
++        mkdir(COVERS);
++    if (file_exists(CHANGED) || !file_exists(LIST))
++        lib_update();
++    else
++        load();
++    find_lists(MUSIC);
++    find_lists("/Playlists");
++}
++
++/* ---------------------------------------------------------------- answers */
++
++int lib_songs(void) { return n_songs; }
++int lib_albums(void) { return n_albums; }
++int lib_artists(void) { return n_artists; }
++int lib_playlists(void) { return n_lists; }
++const struct lib_song *lib_song(int i) { return &songs[i]; }
++const struct lib_album *lib_album(int i) { return &albums[i]; }
++const struct lib_artist *lib_artist(int i) { return &artists[i]; }
++int lib_song_by_name(int i) { return by_title[i]; }
++int lib_album_by_name(int i) { return by_album[i]; }
++const char *lib_playlist_name(int i) { return lists[i].name; }
++const char *lib_playlist_dir(int i) { return lists[i].dir; }
++const char *lib_playlist_file(int i) { return lists[i].file; }
++
++int lib_find(const char *path)
++{
++    int lo = 0, hi = n_songs - 1;
++    while (lo <= hi)
++    {
++        int m = (lo + hi) / 2, d = strcmp(path, songs[by_path[m]].path);
++        if (!d)
++            return by_path[m];
++        if (d < 0)
++            hi = m - 1;
++        else
++            lo = m + 1;
++    }
++    return -1;
++}
++
++/* ---------------------------------------------------------------- covers */
++
++const fb_data *lib_thumb(int album)
++{
++    return album >= 0 && album < n_albums ? albums[album].thumb : NULL;
++}
++
++const fb_data *lib_cover(int album)
++{
++    for (int i = 0; i < KEEP; i++)
++        if (kept[i].pix && kept[i].album == album)
++        {
++            kept[i].used = current_tick;
++            return kept[i].pix;
++        }
++    return NULL;
++}
++
++static void make_thumb(struct lib_album *a, const fb_data *p)
++{
++    if (a->thumb || !(a->thumb = malloc(LIB_THUMB * LIB_THUMB * sizeof(fb_data))))
++        return;
++    for (int y = 0; y < LIB_THUMB; y++)
++        for (int x = 0; x < LIB_THUMB; x++)
++        {
++            int x0 = x * LIB_COVER / LIB_THUMB, y0 = y * LIB_COVER / LIB_THUMB, r = 0, g = 0, b = 0;
++            for (int j = 0; j < 6; j++)
++                for (int i = 0; i < 6; i++)
++                {
++                    unsigned c = p[(y0 + j) * LIB_COVER + x0 + i];
++                    r += c >> 11;
++                    g += c >> 5 & 63;
++                    b += c & 31;
++                }
++            a->thumb[y * LIB_THUMB + x] = (r / 36) << 11 | (g / 36) << 5 | (b / 36);
++        }
++}
++
++/* the picture in the song, or next to it, as a square */
++static bool decode(const struct lib_album *a, fb_data *pix)
++{
++    static struct mp3entry id3;
++    const char *path = songs[a->first].path;
++    const int format = FORMAT_NATIVE | FORMAT_DITHER | FORMAT_RESIZE | FORMAT_KEEP_ASPECT, room = 2 << 20;
++    struct dim dim = { LIB_COVER, LIB_COVER };
++    struct bitmap bm;
++    char file[MAX_PATH];
++    int rc = -1, fd = open(path, O_RDONLY);
++
++    if (fd < 0)
++        return false;
++    memset(&bm, 0, sizeof(bm));
++    bm.width = bm.height = LIB_COVER;
++    bm.data = malloc(room);
++    bool good = bm.data && get_metadata(&id3, fd, path);
++    if (good && id3.has_embedded_albumart && (id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG)
++    {
++        lseek(fd, id3.albumart.pos, SEEK_SET);
++        rc = clip_jpeg_fd(fd, id3.albumart.type, id3.albumart.size, &bm, room, format, NULL);
++    }
++    close(fd);
++    if (good && rc <= 0 && find_albumart(&id3, file, sizeof(file), &dim) && (fd = open(file, O_RDONLY)) >= 0)
++    {
++        bm.width = bm.height = LIB_COVER;
++        rc = strcasecmp(file + strlen(file) - 4, ".bmp") ? read_jpeg_fd(fd, &bm, room, format, NULL)
++                                                        : read_bmp_fd(fd, &bm, room, format, NULL);
++        close(fd);
++    }
++    if (rc > 0 && bm.width > 0 && bm.height > 0 && bm.width <= LIB_COVER && bm.height <= LIB_COVER)
++    {
++        memset(pix, 0, LIB_COVER * LIB_COVER * sizeof(fb_data));
++        for (int y = 0; y < bm.height; y++)
++            memcpy(pix + (y + (LIB_COVER - bm.height) / 2) * LIB_COVER + (LIB_COVER - bm.width) / 2,
++                   (fb_data *)bm.data + y * bm.width, bm.width * sizeof(fb_data));
++    }
++    else
++        rc = -1;
++    free(bm.data);
++    return rc > 0;
++}
++
++bool lib_load(int album)
++{
++    const int bytes = LIB_COVER * LIB_COVER * sizeof(fb_data);
++    char file[MAX_PATH];
++    unsigned h = 5381;
++    int k = 0, fd;
++    bool good = false;
++
++    if (album < 0 || album >= n_albums || lib_cover(album))
++        return false;
++    struct lib_album *a = &albums[album];
++    if (a->tried && !a->thumb)
++        return false;           /* it has none */
++    a->tried = true;
++    for (int i = 1; i < KEEP; i++)
++        if (!kept[i].pix || (kept[k].pix && TIME_BEFORE(kept[i].used, kept[k].used)))
++            k = i;
++    if (!kept[k].pix && !(kept[k].pix = malloc(bytes)))
++        return false;
++    kept[k].album = -1;
++    for (const char *s = a->artist; *s; s++)
++        h = h * 33 + (unsigned char)*s;
++    for (const char *s = a->name; *s; s++)
++        h = h * 33 + (unsigned char)*s;
++    snprintf(file, sizeof(file), COVERS "/%08x-%d", h, a->n);
++    if ((fd = open(file, O_RDONLY)) >= 0)
++    {
++        good = read(fd, kept[k].pix, bytes) == bytes;
++        close(fd);
++    }
++    if (!good && (good = decode(a, kept[k].pix)) && (fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0666)) >= 0)
++    {
++        write(fd, kept[k].pix, bytes);
++        close(fd);
++    }
++    if (!good)
++        return false;
++    kept[k].album = album;
++    kept[k].used = current_tick;
++    make_thumb(a, kept[k].pix);
++    return true;
++}
+diff --git a/apps/eris_ui.c b/apps/eris_ui.c
+new file mode 100644
+index 0000000..fb4e709
+--- /dev/null
++++ b/apps/eris_ui.c
+@@ -0,0 +1,1266 @@
++/*
++ * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
++ * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
++ *
++ * eris_library.c knows the songs, this file draws and listens to keys and fingers.
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the GNU General
++ * Public License as published by the Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version. Distributed WITHOUT WARRANTY OF ANY KIND.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "config.h"
++#include "string-extra.h"
++#include "system.h"
++#include "kernel.h"
++#include "lcd.h"
++#include "font.h"
++#include "button.h"
++#include "touchscreen.h"
++#include "backlight.h"
++#include "power.h"
++#include "powermgmt.h"
++#include "audio.h"
++#include "sound.h"
++#include "settings.h"
++#include "playlist.h"
++#include "playback.h"
++#include "metadata.h"
++#include "misc.h"
++#include "panic.h"
++#include "file.h"
++#include "eris_ui.h"
++
++#define BAR     32      /* title bar */
++#define ROW     44      /* a list row: a finger wide */
++#define MINI    52      /* what is playing, at the bottom of lists */
++#define RGB(c)  LCD_RGBPACK(((c) >> 16) & 255, ((c) >> 8) & 255, (c) & 255)
++
++#define INK     0x111418
++#define GREY    0x555d66
++#define WHITE   0xffffff
++#define BLUE1   0x1f6fd6
++#define BLUE2   0x0f4fa8
++
++enum { S_HOME, S_MUSIC, S_ARTISTS, S_ARTIST, S_ALBUMS, S_ALBUM, S_SONGS, S_PLAYLISTS, S_SETTINGS, S_EQ, S_ABOUT,
++       S_NOW, S_COVERS, S_USB };
++
++struct scr { int id, arg, sel, top; };          /* top: how far the list is scrolled, in pixels */
++struct row { const char *label, *sub, *value; int album; };
++
++static struct scr st[10];
++static int depth;
++static int f_small, f_row, f_big;               /* 14 regular, 18 bold, 22 bold */
++static bool dirty = true;
++static long volume_until;                       /* Now Playing shows the volume instead of the time until then */
++static char letter_shown;
++
++#define top_scr (&st[depth])
++
++/* ---------------------------------------------------------------- drawing */
++
++static void rect(int x, int y, int w, int h, unsigned c)
++{
++    lcd_set_foreground(RGB(c));
++    lcd_fillrect(x, y, w, h);
++}
++
++static unsigned mix(unsigned a, unsigned b, int i, int n)
++{
++    int r = (int)(a >> 16 & 255) + ((int)(b >> 16 & 255) - (int)(a >> 16 & 255)) * i / n;
++    int g = (int)(a >> 8 & 255) + ((int)(b >> 8 & 255) - (int)(a >> 8 & 255)) * i / n;
++    int l = (int)(a & 255) + ((int)(b & 255) - (int)(a & 255)) * i / n;
++    return r << 16 | g << 8 | l;
++}
++
++static void shade(int x, int y, int w, int h, unsigned a, unsigned b)
++{
++    for (int i = 0; i < h; i++)
++        if (y + i >= 0 && y + i < LCD_HEIGHT)
++            rect(x, y + i, w, 1, mix(a, b, i, h));
++}
++
++static int width(int font, const char *s)
++{
++    int w = 0, h;
++    font_getstringsize((const unsigned char *)s, &w, &h, font);
++    return w;
++}
++
++/* one line of text, cut with dots when it is longer than max. align: 0 left, 1 centre, 2 right of the box */
++static void text(int font, int x, int y, int max, int align, unsigned c, const char *s)
++{
++    char cut[200];
++    int w = width(font, s);
++
++    if (w > max)
++    {
++        size_t n = strlcpy(cut, s, sizeof(cut) - 4);
++        if (n > sizeof(cut) - 5)
++            n = sizeof(cut) - 5;
++        do
++        {
++            while (n > 0 && ((unsigned char)cut[n - 1] & 0xc0) == 0x80)
++                n--;
++            if (n > 0)
++                n--;
++            while (n > 0 && cut[n - 1] == ' ')
++                n--;
++            strcpy(cut + n, "...");
++            w = width(font, cut);
++        } while (w > max && n > 0);
++        s = cut;
++    }
++    if (align == 1)
++        x += (max - w) / 2;
++    else if (align == 2)
++        x += max - w;
++    lcd_setfont(font);
++    lcd_set_foreground(RGB(c));
++    lcd_set_drawmode(DRMODE_FG);
++    lcd_putsxy(x, y, (const unsigned char *)s);
++    lcd_set_drawmode(DRMODE_SOLID);
++}
++
++/* a triangle that points right (dir 1) or left (-1), h high and h / 2 wide */
++static void tri(int x, int y, int h, int dir, unsigned c)
++{
++    for (int i = 0; i < h / 2; i++)
++        rect(dir > 0 ? x + i : x + h / 2 - 1 - i, y + i, 1, h - 2 * i, c);
++}
++
++static void play_icon(int cx, int cy, int h, bool playing, unsigned c)
++{
++    if (playing)
++    {
++        rect(cx - h * 2 / 5, cy - h / 2, h / 4, h, c);
++        rect(cx + h * 3 / 20, cy - h / 2, h / 4, h, c);
++    }
++    else
++        tri(cx - h / 5, cy - h / 2, h, 1, c);
++}
++
++static unsigned hash(const char *s)
++{
++    unsigned h = 5381;
++    while (*s)
++        h = h * 33 + (unsigned char)*s++;
++    return h;
++}
++
++/* the cover of an album, or a coloured square with its first letter */
++static void cover(int album, int x, int y, int size)
++{
++    static const unsigned tint[][2] = { { 0x2d6fa8, 0x12365a }, { 0xa8403f, 0x571a24 }, { 0x2f8c86, 0x123f46 },
++        { 0xc07a2c, 0x6a3a14 }, { 0x6a57a5, 0x2f2458 }, { 0x5b6b7a, 0x29323b } };
++    const fb_data *p = album < 0 ? NULL : size <= LIB_THUMB ? lib_thumb(album) : lib_cover(album);
++    int from = size <= LIB_THUMB ? LIB_THUMB : LIB_COVER;
++
++    if (p)
++    {
++        for (int j = 0; j < size; j++)
++        {
++            if (y + j < 0 || y + j >= LCD_HEIGHT)
++                continue;
++            const fb_data *s = p + j * from / size * from;
++            fb_data *d = FBADDR(x, y + j);
++            if (size == from)
++                memcpy(d, s, size * sizeof(fb_data));
++            else
++                for (int i = 0; i < size; i++)
++                    d[i] = s[i * from / size];
++        }
++        return;
++    }
++    const char *name = album < 0 ? "" : lib_album(album)->name;
++    int t = hash(name) % ARRAYLEN(tint);
++    shade(x, y, size, size, tint[t][0], tint[t][1]);
++    if (*name)
++    {
++        char c[8];
++        int n = 1;
++        while (n < 6 && ((unsigned char)name[n] & 0xc0) == 0x80)
++            n++;
++        memcpy(c, name, n);
++        c[n] = 0;
++        int f = size > 60 ? f_big : f_row;
++        text(f, x, y + (size - font_get(f)->height) / 2, size, 1, WHITE, c);
++    }
++}
++
++/* ---------------------------------------------------------------- what is playing */
++
++static bool playing_any(void)
++{
++    return audio_status() & AUDIO_STATUS_PLAY;
++}
++
++static bool playing(void)
++{
++    return (audio_status() & (AUDIO_STATUS_PLAY | AUDIO_STATUS_PAUSE)) == AUDIO_STATUS_PLAY;
++}
++
++static struct { char title[160], artist[120], album[120]; int album_id; long length, elapsed; char path[MAX_PATH]; } now;
++
++/* true when another song started */
++static bool now_update(void)
++{
++    struct mp3entry *id3 = playing_any() ? audio_current_track() : NULL;
++    if (!id3 || !id3->path[0])
++    {
++        bool had = now.path[0];
++        now.path[0] = 0;
++        return had;
++    }
++    now.elapsed = id3->elapsed;
++    now.length = id3->length;
++    if (!strcmp(now.path, id3->path))
++        return false;
++    strlcpy(now.path, id3->path, sizeof(now.path));
++    int s = lib_find(now.path);
++    now.album_id = s < 0 ? -1 : lib_song(s)->album;
++    const char *base = strrchr(now.path, '/');
++    strlcpy(now.title, id3->title && *id3->title ? id3->title : base ? base + 1 : now.path, sizeof(now.title));
++    strlcpy(now.artist, id3->artist && *id3->artist ? id3->artist : "Unknown artist", sizeof(now.artist));
++    strlcpy(now.album, id3->album && *id3->album ? id3->album : "", sizeof(now.album));
++    return true;
++}
++
++static void push(int id, int arg);
++
++static void play(const int *songs, int n, int start)
++{
++    struct playlist_insert_context c;
++
++    if (n <= 0 || playlist_create(NULL, NULL) < 0)
++        return;
++    if (playlist_insert_context_create(NULL, &c, PLAYLIST_INSERT_LAST, false, false) >= 0)
++        for (int i = 0; i < n; i++)
++            if (playlist_insert_context_add(&c, lib_song(songs[i])->path) < 0)
++                break;
++    playlist_insert_context_release(&c);
++    if (global_settings.playlist_shuffle)
++        start = playlist_shuffle(current_tick, start);
++    playlist_start(start, 0, 0);
++    push(S_NOW, 0);
++}
++
++static void shuffle_all(void)
++{
++    int n = lib_songs();
++    int *q = malloc((n + 1) * sizeof(int));
++    if (!q)
++        return;
++    srand(current_tick);
++    for (int i = 0; i < n; i++)
++        q[i] = i;
++    for (int i = n - 1; i > 0; i--)
++    {
++        int j = rand() % (i + 1), t = q[i];
++        q[i] = q[j];
++        q[j] = t;
++    }
++    bool was = global_settings.playlist_shuffle;
++    global_settings.playlist_shuffle = false;   /* mixed already */
++    play(q, n, 0);
++    global_settings.playlist_shuffle = was;
++    free(q);
++}
++
++static void toggle(void)
++{
++    if (playing())
++        audio_pause();
++    else if (playing_any())
++        audio_resume();
++    else if (global_status.resume_index != -1 && playlist_resume() != -1)
++        playlist_resume_track(global_status.resume_index, global_status.resume_crc32,
++                              global_status.resume_elapsed, global_status.resume_offset);
++    dirty = true;
++}
++
++static void seek(long ms)
++{
++    if (!playing_any())
++        return;
++    audio_pre_ff_rewind();
++    audio_ff_rewind(ms);
++    now.elapsed = ms;
++}
++
++static void skip(int dir)
++{
++    if (!playing_any())
++        return;
++    if (dir > 0)
++        audio_next();
++    else if (now.elapsed > 3000)
++        seek(0);
++    else
++        audio_prev();
++    dirty = true;
++}
++
++/* percent: 2 percent are 1 dB (the setting counts tenths), 0 is silence */
++static int volume_get(void)
++{
++    return MAX(0, MIN(100, 100 + global_status.volume / 5));
++}
++
++static void volume_add(int d)
++{
++    int p = MAX(0, MIN(100, volume_get() + d));
++    global_status.volume = p ? (p - 100) * 5 : sound_min(SOUND_VOLUME);
++    setvol();
++    volume_until = current_tick + 3 * HZ / 2;
++    dirty = true;
++}
++
++/* ---------------------------------------------------------------- settings */
++
++static const int light[] = { 10, 30, 60, 0 }, sleepy[] = { 0, 15, 30, 60 }, bright[] = { 25, 75, 125, 255 };
++static const char * const light_t[] = { "10 s", "30 s", "1 min", "Always on" };
++static const char * const sleep_t[] = { "Off", "15 min", "30 min", "60 min" };
++static const char * const bright_t[] = { "Low", "Medium", "High", "Full" };
++static const char * const eq_t[] = { "Flat", "More bass", "Less bass", "More treble", "Rock", "Voice", "Small speaker" };
++/* 32 64 125 250 500 1k 2k 4k 8k 16k Hz, in 0.1 dB */
++static const signed char eq_g[][EQ_NUM_BANDS] = { { 0 }, { 60, 55, 40, 20, 0, 0, 0, 0, 0, 0 },
++    { -60, -50, -35, -15, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 10, 25, 40, 50, 55 },
++    { 45, 35, 20, 0, -15, -10, 10, 25, 35, 40 }, { -60, -45, -20, 0, 20, 35, 35, 20, 0, -20 },
++    { -90, -60, 10, 40, 30, 10, 0, 10, 20, 20 } };
++static int sleep_sel;
++
++static int nearest(const int *list, int n, int v)
++{
++    int b = 0;
++    for (int i = 1; i < n; i++)
++        if (abs(list[i] - v) < abs(list[b] - v))
++            b = i;
++    return b;
++}
++
++static int eq_current(void)
++{
++    if (!global_settings.eq_enabled)
++        return 0;
++    for (unsigned i = 1; i < ARRAYLEN(eq_t); i++)
++    {
++        int b = 0;
++        while (b < EQ_NUM_BANDS && global_settings.eq_band_settings[b].gain == eq_g[i][b])
++            b++;
++        if (b == EQ_NUM_BANDS)
++            return i;
++    }
++    return 0;
++}
++
++static void eq_set(int i)
++{
++    for (int b = 0; b < EQ_NUM_BANDS; b++)
++    {
++        global_settings.eq_band_settings[b].gain = eq_g[i][b];
++        dsp_set_eq_coefs(b, &global_settings.eq_band_settings[b]);
++    }
++    global_settings.eq_enabled = i > 0;
++    dsp_eq_enable(i > 0);
++}
++
++enum { SET_SHUFFLE, SET_REPEAT, SET_EQ, SET_OUT, SET_LIGHT, SET_BRIGHT, SET_SLEEP, SET_UPDATE, SET_ABOUT, SET_N };
++
++static void setting_row(int i, struct row *r)
++{
++    static const char * const t[] = { "Shuffle", "Repeat", "Equalizer", "Sound from", "Screen off after", "Brightness",
++                                      "Sleep timer", "Update library", "About" };
++    int l = global_settings.backlight_timeout;
++    r->label = t[i];
++    switch (i)
++    {
++    case SET_SHUFFLE: r->value = global_settings.playlist_shuffle ? "On" : "Off"; break;
++    case SET_REPEAT: r->value = global_settings.repeat_mode == REPEAT_ONE ? "One" :
++                                global_settings.repeat_mode == REPEAT_ALL ? "All" : "Off"; break;
++    case SET_EQ: r->value = eq_t[eq_current()]; break;
++    case SET_OUT: r->value = global_settings.speaker_mode == 1 ? "Speaker" : "Headphones"; break;
++    case SET_LIGHT: r->value = light_t[l <= 0 ? 3 : nearest(light, 3, l)]; break;
++    case SET_BRIGHT: r->value = bright_t[nearest(bright, 4, global_settings.brightness)]; break;
++    case SET_SLEEP: r->value = sleep_t[sleep_sel]; break;
++    }
++}
++
++static void setting_tap(int i)
++{
++    int k;
++    switch (i)
++    {
++    case SET_SHUFFLE:
++        global_settings.playlist_shuffle = !global_settings.playlist_shuffle;
++        if (playing_any())
++        {
++            if (global_settings.playlist_shuffle)
++                playlist_randomise(NULL, current_tick, true);
++            else
++                playlist_sort(NULL, true);
++        }
++        break;
++    case SET_REPEAT:
++        global_settings.repeat_mode = global_settings.repeat_mode == REPEAT_OFF ? REPEAT_ALL :
++                                      global_settings.repeat_mode == REPEAT_ALL ? REPEAT_ONE : REPEAT_OFF;
++        if (playing_any())
++            audio_flush_and_reload_tracks();
++        break;
++    case SET_EQ:
++        push(S_EQ, 0);
++        return;
++    case SET_OUT:
++        global_settings.speaker_mode = global_settings.speaker_mode != 1;
++        audio_enable_speaker(global_settings.speaker_mode);
++        break;
++    case SET_LIGHT:
++        k = global_settings.backlight_timeout <= 0 ? 3 : nearest(light, 3, global_settings.backlight_timeout);
++        k = light[(k + 1) % 4];
++        global_settings.backlight_timeout = global_settings.backlight_timeout_plugged = k;
++        backlight_set_timeout(k);
++        backlight_set_timeout_plugged(k);
++        break;
++    case SET_BRIGHT:
++        global_settings.brightness = bright[(nearest(bright, 4, global_settings.brightness) + 1) % 4];
++        backlight_set_brightness(global_settings.brightness);
++        break;
++    case SET_SLEEP:
++        sleep_sel = (sleep_sel + 1) % 4;
++        set_sleeptimer_duration(sleepy[sleep_sel]);
++        break;
++    case SET_UPDATE:
++        lib_update();
++        now.path[0] = 0;
++        break;
++    case SET_ABOUT:
++        push(S_ABOUT, 0);
++        return;
++    }
++    settings_save();
++}
++
++/* ---------------------------------------------------------------- lists */
++
++static bool is_list(int id)
++{
++    return id <= S_ABOUT;
++}
++
++static int count(const struct scr *s)
++{
++    switch (s->id)
++    {
++    case S_HOME: return 5;
++    case S_MUSIC: return 5;
++    case S_ARTISTS: return lib_artists();
++    case S_ARTIST: return lib_artist(s->arg)->n;
++    case S_ALBUMS: case S_COVERS: return lib_albums();
++    case S_ALBUM: return lib_album(s->arg)->n;
++    case S_SONGS: return lib_songs();
++    case S_PLAYLISTS: return lib_playlists();
++    case S_SETTINGS: return SET_N;
++    case S_EQ: return ARRAYLEN(eq_t);
++    case S_ABOUT: return 4;
++    }
++    return 0;
++}
++
++static void get_row(const struct scr *s, int i, struct row *r)
++{
++    static const char * const home[] = { "Music", "Add Music", "Settings", "Shuffle Songs", "Now Playing" };
++    static const char * const music[] = { "Covers", "Playlists", "Artists", "Albums", "Songs" };
++    static char buf[4][48];
++    int k;
++
++    memset(r, 0, sizeof(*r));
++    r->album = -2;
++    r->value = "";
++    switch (s->id)
++    {
++    case S_HOME:
++        r->label = home[i];
++        if (i != 3)
++            r->value = ">";
++        break;
++    case S_MUSIC:
++        r->label = music[i];
++        r->value = ">";
++        break;
++    case S_ARTISTS:
++        r->label = lib_artist(i)->name;
++        r->value = ">";
++        break;
++    case S_ARTIST:
++        k = lib_artist(s->arg)->first + i;
++        r->label = lib_album(k)->name;
++        r->album = k;
++        r->value = ">";
++        break;
++    case S_ALBUMS:
++        k = lib_album_by_name(i);
++        r->label = lib_album(k)->name;
++        r->sub = lib_album(k)->artist;
++        r->album = k;
++        r->value = ">";
++        break;
++    case S_ALBUM:
++        r->label = lib_song(lib_album(s->arg)->first + i)->title;
++        break;
++    case S_SONGS:
++        k = lib_song_by_name(i);
++        r->label = lib_song(k)->title;
++        r->sub = lib_song(k)->artist;
++        break;
++    case S_PLAYLISTS:
++        r->label = lib_playlist_name(i);
++        break;
++    case S_SETTINGS:
++        setting_row(i, r);
++        break;
++    case S_EQ:
++        r->label = eq_t[i];
++        r->value = eq_current() == i ? "On" : "";
++        break;
++    case S_ABOUT:
++        snprintf(buf[0], sizeof(buf[0]), "%d", lib_songs());
++        snprintf(buf[1], sizeof(buf[1]), "%d", lib_albums());
++        snprintf(buf[2], sizeof(buf[2]), "%d%%", battery_level());
++        r->label = i == 0 ? "Songs" : i == 1 ? "Albums" : i == 2 ? "Battery" : "Plays music with";
++        r->value = i < 3 ? buf[i] : "Rockbox";
++        break;
++    }
++}
++
++static const char *title(const struct scr *s)
++{
++    switch (s->id)
++    {
++    case S_HOME: return "Eris";
++    case S_MUSIC: return "Music";
++    case S_ARTISTS: return "Artists";
++    case S_ARTIST: return lib_artist(s->arg)->name;
++    case S_ALBUMS: return "Albums";
++    case S_ALBUM: return lib_album(s->arg)->name;
++    case S_SONGS: return "Songs";
++    case S_PLAYLISTS: return "Playlists";
++    case S_SETTINGS: return "Settings";
++    case S_EQ: return "Equalizer";
++    case S_ABOUT: return "About";
++    case S_NOW: return "Now Playing";
++    case S_COVERS: return "Covers";
++    default: return "Add Music";
++    }
++}
++
++static void push(int id, int arg)
++{
++    if (depth + 1 < (int)ARRAYLEN(st))
++        depth++;
++    st[depth] = (struct scr){ id, arg, 0, 0 };
++    if (id == S_EQ)
++        st[depth].sel = eq_current();
++    dirty = true;
++}
++
++static void go_back(void)
++{
++    if (depth > 0)
++        depth--;
++    dirty = true;
++}
++
++static void open_row(void)
++{
++    struct scr *s = top_scr;
++    static const int home[] = { S_MUSIC, S_USB, S_SETTINGS, 0, S_NOW };
++    static const int music[] = { S_COVERS, S_PLAYLISTS, S_ARTISTS, S_ALBUMS, S_SONGS };
++    int n = count(s);
++
++    if (s->sel >= n)
++        return;
++    switch (s->id)
++    {
++    case S_HOME:
++        if (s->sel == 3)
++            shuffle_all();
++        else
++            push(home[s->sel], 0);
++        break;
++    case S_MUSIC: push(music[s->sel], 0); break;
++    case S_ARTISTS: push(S_ARTIST, s->sel); break;
++    case S_ARTIST: push(S_ALBUM, lib_artist(s->arg)->first + s->sel); break;
++    case S_ALBUMS: case S_COVERS: push(S_ALBUM, lib_album_by_name(s->sel)); break;
++    case S_ALBUM: case S_SONGS:
++    {
++        int *q = malloc(n * sizeof(int)), sel = s->sel;
++        if (!q)
++            break;
++        for (int i = 0; i < n; i++)
++            q[i] = s->id == S_ALBUM ? lib_album(s->arg)->first + i : lib_song_by_name(i);
++        play(q, n, sel);
++        free(q);
++        break;
++    }
++    case S_PLAYLISTS:
++        if (playlist_create(lib_playlist_dir(s->sel), lib_playlist_file(s->sel)) >= 0 && playlist_amount() > 0)
++        {
++            playlist_start(global_settings.playlist_shuffle ? playlist_shuffle(current_tick, -1) : 0, 0, 0);
++            push(S_NOW, 0);
++        }
++        break;
++    case S_SETTINGS: setting_tap(s->sel); break;
++    case S_EQ:
++        eq_set(s->sel);
++        settings_save();
++        break;
++    }
++    dirty = true;
++}
++
++static int list_height(const struct scr *s)
++{
++    return s->id == S_HOME ? 5 * ROW : LCD_HEIGHT - BAR - (now.path[0] ? MINI : 0);
++}
++
++static void clamp_top(struct scr *s)
++{
++    int max = count(s) * ROW - list_height(s);
++    s->top = MAX(0, MIN(s->top, max));
++}
++
++static void select_row(int i)
++{
++    struct scr *s = top_scr;
++    int n = count(s), h = list_height(s);
++
++    s->sel = MAX(0, MIN(i, n - 1));
++    if (s->sel * ROW < s->top)
++        s->top = s->sel * ROW;
++    if ((s->sel + 1) * ROW > s->top + h)
++        s->top = (s->sel + 1) * ROW - h;
++    clamp_top(s);
++    dirty = true;
++}
++
++static bool has_strip(const struct scr *s)
++{
++    return (s->id == S_SONGS || s->id == S_ALBUMS || s->id == S_ARTISTS) && count(s) > 30;
++}
++
++static char first_letter(const struct scr *s, int i)
++{
++    struct row r;
++    get_row(s, i, &r);
++    const char *p = lib_sortname(r.label);
++    char c = *p >= 'a' && *p <= 'z' ? *p - 32 : *p;
++    return c >= 'A' && c <= 'Z' ? c : c < 'A' && c >= 0 ? '#' : 'Z';
++}
++
++static void jump_letter(int y)
++{
++    struct scr *s = top_scr;
++    int k = (y - BAR) * 27 / list_height(s), lo = 0, hi = count(s);
++    k = MAX(0, MIN(k, 26));
++    char want = k ? 'A' + k - 1 : '#';
++    while (lo < hi)
++    {
++        int m = (lo + hi) / 2;
++        char c = first_letter(s, m);
++        if (c != '#' && (want == '#' ? 0 : c < want))
++            lo = m + 1;
++        else if (c == '#' && want != '#')
++            lo = m + 1;
++        else
++            hi = m;
++    }
++    s->sel = MIN(lo, count(s) - 1);
++    s->top = s->sel * ROW;
++    clamp_top(s);
++    letter_shown = want;
++    dirty = true;
++}
++
++/* ---------------------------------------------------------------- screens */
++
++static void draw_bar(const struct scr *s)
++{
++    int b = battery_level();
++
++    shade(0, 0, LCD_WIDTH, BAR - 1, 0xfdfdfe, 0xcfd4da);
++    rect(0, BAR - 1, LCD_WIDTH, 1, 0x9aa1a9);
++    text(f_row, 44, 6, LCD_WIDTH - 88, 1, INK, title(s));
++    if (now.path[0])
++        play_icon(18, 15, 13, !playing(), 0x1f66c4);
++    rect(LCD_WIDTH - 36, 9, 24, 13, 0x4b525a);
++    rect(LCD_WIDTH - 35, 10, 22, 11, WHITE);
++    rect(LCD_WIDTH - 12, 13, 2, 5, 0x4b525a);
++    b = MAX(0, MIN(b, 100));
++    rect(LCD_WIDTH - 34, 11, 20 * b / 100, 9, b < 15 && !charging_state() ? 0xc23b32 : 0x3f9b45);
++    if (charging_state())
++    {
++        tri(LCD_WIDTH - 25, 11, 9, 1, INK);
++        tri(LCD_WIDTH - 29, 11, 9, -1, INK);
++    }
++}
++
++static void draw_mini(void)
++{
++    int y = LCD_HEIGHT - MINI;
++    shade(0, y, LCD_WIDTH, MINI, 0xf3f5f7, 0xcfd4da);
++    rect(0, y, LCD_WIDTH, 1, 0x9aa1a9);
++    cover(now.album_id, 8, y + 9, LIB_THUMB);
++    text(f_row, 52, y + 6, LCD_WIDTH - 52 - 60, 0, INK, now.title);
++    text(f_small, 52, y + 28, LCD_WIDTH - 52 - 60, 0, GREY, now.artist);
++    play_icon(LCD_WIDTH - 29, y + MINI / 2, 22, playing(), 0x1b2026);
++}
++
++static void draw_list(struct scr *s)
++{
++    int n = count(s), h = list_height(s);
++    int right = LCD_WIDTH - (has_strip(s) ? 24 : 0);
++
++    clamp_top(s);
++    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, WHITE);
++    for (int i = s->top / ROW; i < n && i * ROW < s->top + h; i++)
++    {
++        struct row r;
++        int y = BAR + i * ROW - s->top, x = 12;
++        bool on = i == s->sel;
++        get_row(s, i, &r);
++        if (on)
++            shade(0, y, right, ROW - 1, BLUE1, BLUE2);
++        rect(0, y + ROW - 1, right, 1, 0xe6e9ec);
++        if (r.album != -2)
++        {
++            cover(r.album, x, y + 5, LIB_THUMB);
++            x += LIB_THUMB + 10;
++        }
++        int vw = *r.value == '>' ? 8 : width(f_small, r.value);
++        int max = right - x - 12 - vw - (vw ? 8 : 0);
++        text(f_row, x, r.sub ? y + 3 : y + (ROW - font_get(f_row)->height) / 2, max, 0, on ? WHITE : INK, r.label);
++        if (r.sub)
++            text(f_small, x, y + 24, max, 0, on ? WHITE : GREY, r.sub);
++        if (*r.value == '>')
++            for (int k = 0; k < 6; k++)
++            {
++                rect(right - 18 + k, y + 16 + k, 2, 1, on ? WHITE : GREY);
++                rect(right - 18 + k, y + 26 - k, 2, 1, on ? WHITE : GREY);
++            }
++        else
++            text(f_small, right - 12 - vw, y + (ROW - font_get(f_small)->height) / 2, vw + 2, 0, on ? WHITE : GREY, r.value);
++    }
++    if (!n)
++    {
++        text(f_row, 12, BAR + 120, LCD_WIDTH - 24, 1, INK, s->id == S_PLAYLISTS ? "No playlists" : "No music yet");
++        text(f_small, 12, BAR + 150, LCD_WIDTH - 24, 1, GREY, s->id == S_PLAYLISTS ?
++             "Copy .m3u files to the Music folder" : "Add Music shows how to copy songs");
++    }
++    if (has_strip(s))
++    {
++        rect(right, BAR, 24, h, 0xeef0f2);
++        for (int k = 0; k < 27; k += 2)
++        {
++            char c[2] = { k ? 'A' + k - 1 : '#', 0 };
++            text(f_small, right, BAR + (k * h) / 27 - 1, 24, 1, GREY, c);
++        }
++        if (letter_shown)
++        {
++            char c[2] = { letter_shown, 0 };
++            rect(120, 190, 80, 80, 0x2b3036);
++            text(f_big, 120, 190 + (80 - font_get(f_big)->height) / 2, 80, 1, WHITE, c);
++        }
++    }
++    if (s->id == S_HOME)
++    {
++        int y = BAR + 5 * ROW, a = now.path[0] ? now.album_id : lib_albums() ? lib_album_by_name(0) : -1;
++        rect(0, y, LCD_WIDTH, LCD_HEIGHT - y, 0x0b0d10);
++        cover(a, (LCD_WIDTH - 180) / 2, y, 180);
++        rect(0, LCD_HEIGHT - 48, LCD_WIDTH, 48, 0x14181d);
++        text(f_row, 12, LCD_HEIGHT - 44, LCD_WIDTH - 24, 1, WHITE, now.path[0] ? now.title :
++             lib_songs() ? "Nothing playing" : "No music yet");
++        text(f_small, 12, LCD_HEIGHT - 22, LCD_WIDTH - 24, 1, 0xc3cad2, now.path[0] ? now.artist :
++             lib_songs() ? "Pick a song, or Shuffle Songs" : "Add Music shows how");
++    }
++    else if (now.path[0])
++        draw_mini();
++}
++
++#define NOW_Y 352      /* times, bar and buttons below this line change while a song plays */
++
++static void draw_progress(void)
++{
++    char a[24], b[24], c[32];
++    bool vol = TIME_BEFORE(current_tick, volume_until);
++    long len = MAX(now.length, 1), part = vol ? volume_get() * 286L / 100 : MIN(now.elapsed, len) / 100 * 286 / MAX(len / 100, 1);
++
++    rect(0, NOW_Y, LCD_WIDTH, 44, WHITE);
++    format_time(a, sizeof(a), now.elapsed);
++    format_time(b + 1, sizeof(b) - 1, MAX(0, now.length - now.elapsed));
++    b[0] = '-';
++    snprintf(c, sizeof(c), "%d of %d", playlist_get_display_index(), playlist_amount());
++    if (vol)
++    {
++        strcpy(a, "Volume");
++        snprintf(b, sizeof(b), "%d%%", volume_get());
++        c[0] = 0;
++    }
++    text(f_small, 16, NOW_Y + 2, 100, 0, GREY, a);
++    text(f_small, 100, NOW_Y + 2, 120, 1, GREY, c);
++    text(f_small, 204, NOW_Y + 2, 100, 2, GREY, b);
++    rect(16, NOW_Y + 24, 288, 12, 0x8e969e);
++    rect(17, NOW_Y + 25, 286, 10, 0xdfe3e7);
++    shade(17, NOW_Y + 25, part, 10, 0x5b9df0, 0x1559b8);
++}
++
++static void draw_now(void)
++{
++    char line[260];
++
++    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, WHITE);
++    if (!now.path[0])
++    {
++        text(f_row, 12, 200, LCD_WIDTH - 24, 1, INK, "Nothing playing");
++        text(f_small, 12, 230, LCD_WIDTH - 24, 1, GREY, global_status.resume_index != -1 ?
++             "Press the call key to go on where you stopped" : "Pick a song first");
++        return;
++    }
++    cover(now.album_id, (LCD_WIDTH - LIB_COVER) / 2, BAR + 12, LIB_COVER);
++    text(f_big, 12, BAR + 12 + LIB_COVER + 12, LCD_WIDTH - 24, 1, INK, now.title);
++    snprintf(line, sizeof(line), "%s%s%s", now.artist, now.album[0] ? " - " : "", now.album);
++    text(f_small, 12, BAR + 12 + LIB_COVER + 42, LCD_WIDTH - 24, 1, GREY, line);
++    draw_progress();
++    int y = 437;
++    rect(55, y - 13, 4, 26, 0x1b2026);
++    tri(60, y - 13, 26, -1, 0x1b2026);
++    tri(74, y - 13, 26, -1, 0x1b2026);
++    play_icon(160, y, 34, playing(), 0x1b2026);
++    tri(233, y - 13, 26, 1, 0x1b2026);
++    tri(247, y - 13, 26, 1, 0x1b2026);
++    rect(261, y - 13, 4, 26, 0x1b2026);
++}
++
++/* an album seen from the side: w columns from x on, the edge next to the middle is the smaller one */
++static void side_cover(int album, int x, int w, int dir)
++{
++    const fb_data *p = lib_cover(album);
++    const int size = 200, cy = BAR + 84 + size / 2;
++    unsigned dark = mix(0x2d6fa8, 0x0b0d10, hash(lib_album(album)->name) % 5, 8);
++
++    for (int i = 0; i < w; i++)
++    {
++        int px = x + i, h = size - 10 - (dir < 0 ? i : w - 1 - i) * 26 / w;
++        if (px < 0 || px >= LCD_WIDTH)
++            continue;
++        if (!p)
++        {
++            rect(px, cy - h / 2, 1, h, dark);
++            continue;
++        }
++        const fb_data *s = p + i * LIB_COVER / w;
++        fb_data *d = FBADDR(px, cy - h / 2);
++        int step = (LIB_COVER << 16) / h, at = 0;
++        for (int j = 0; j < h; j++, at += step)
++        {
++            unsigned c = s[(at >> 16) * LIB_COVER];
++            *d = (c >> 1 & 0x7bef) + (c >> 2 & 0x39e7);     /* three quarters as bright */
++            d += LCD_WIDTH;
++        }
++    }
++}
++
++static void draw_covers(struct scr *s)
++{
++    int n = count(s);
++
++    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, 0x0b0d10);
++    if (!n)
++    {
++        text(f_row, 12, 220, LCD_WIDTH - 24, 1, WHITE, "No music yet");
++        return;
++    }
++    for (int k = 2; k > 0; k--)
++    {
++        if (s->sel - k >= 0)
++            side_cover(lib_album_by_name(s->sel - k), 32 - 30 * k, 50, -1);
++        if (s->sel + k < n)
++            side_cover(lib_album_by_name(s->sel + k), 238 + 30 * k, 50, 1);
++    }
++    int a = lib_album_by_name(s->sel);
++    cover(a, 60, BAR + 84, 200);
++    text(f_big, 12, 400, LCD_WIDTH - 24, 1, WHITE, lib_album(a)->name);
++    text(f_row, 12, 430, LCD_WIDTH - 24, 1, 0xc3cad2, lib_album(a)->artist);
++}
++
++static void draw_usb(bool connected)
++{
++    bool cable = power_input_present();
++
++    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, 0x0b0d10);
++    rect(130, 90, 60, 100, 0xe9ecef);
++    rect(137, 99, 46, 72, BLUE1);
++    rect(156, 112, 8, 26, WHITE);
++    for (int i = 0; i < 14; i++)
++        rect(146 + i, 138 + i, 28 - 2 * i, 1, WHITE);
++    rect(156, 190, 8, 28, 0xe9ecef);
++    text(f_big, 8, 240, LCD_WIDTH - 16, 1, WHITE, connected ? "Connected to PC" : "Copy music from a PC");
++    if (connected)
++    {
++        text(f_small, 8, 280, LCD_WIDTH - 16, 1, WHITE, "Drag songs into the Music folder.");
++        text(f_small, 8, 304, LCD_WIDTH - 16, 1, WHITE, "Eject the drive on the PC before you unplug.");
++        return;
++    }
++    text(f_small, 8, 280, LCD_WIDTH - 16, 1, WHITE, "The phone shows up as a drive.");
++    text(f_small, 8, 304, LCD_WIDTH - 16, 1, WHITE, "Music stops while it is connected.");
++    if (cable)
++        shade(50, 360, 220, 56, BLUE1, BLUE2);
++    else
++        rect(50, 360, 220, 56, 0x2b3036);
++    text(f_row, 50, 360 + (56 - font_get(f_row)->height) / 2, 220, 1, WHITE, cable ? "Connect" : "Plug in the cable");
++}
++
++static void draw(void)
++{
++    struct scr *s = top_scr;
++
++    lcd_set_viewport(NULL);
++    lcd_set_drawmode(DRMODE_SOLID);
++    if (s->id == S_NOW)
++        draw_now();
++    else if (s->id == S_COVERS)
++        draw_covers(s);
++    else if (s->id == S_USB)
++        draw_usb(false);
++    else
++        draw_list(s);
++    draw_bar(s);        /* last: it covers rows that are scrolled half out */
++    lcd_update();
++}
++
++void eris_ui_message(const char *big, const char *small)
++{
++    lcd_set_viewport(NULL);
++    lcd_set_drawmode(DRMODE_SOLID);
++    rect(0, 0, LCD_WIDTH, LCD_HEIGHT, WHITE);
++    text(f_big, 12, 200, LCD_WIDTH - 24, 1, INK, big);
++    text(f_small, 12, 236, LCD_WIDTH - 24, 1, GREY, small);
++    lcd_update();
++}
++
++/* ---------------------------------------------------------------- keys and fingers */
++
++static void to_pc(void)
++{
++    if (!power_input_present())
++        return;
++    audio_stop();
++    settings_save();
++    status_save(true);
++    playlist_shutdown();
++    lib_mark_changed();
++    draw_usb(true);
++    draw_bar(top_scr);
++    lcd_update();
++    sleep(HZ / 5);
++    eris_usb_drive();       /* ends the program; boot/player-init does the rest and starts it again */
++}
++
++static void move(int d)
++{
++    struct scr *s = top_scr;
++    if (is_list(s->id))
++        select_row(s->sel + d);
++    else if (s->id == S_COVERS)
++    {
++        s->sel = MAX(0, MIN(s->sel + d, count(s) - 1));
++        dirty = true;
++    }
++    else if (s->id == S_NOW)
++        volume_add(-4 * d);
++}
++
++static void tap(int x, int y)
++{
++    struct scr *s = top_scr;
++
++    if (y < BAR)
++    {
++        if (x < 60)
++            go_back();
++        return;
++    }
++    if (is_list(s->id))
++    {
++        int h = list_height(s);
++        if (y >= BAR + h)
++        {
++            if (s->id != S_HOME && x > LCD_WIDTH - 60)
++                toggle();
++            else if (now.path[0] || s->id == S_HOME)
++                push(S_NOW, 0);
++            return;
++        }
++        int i = (y - BAR + s->top) / ROW;
++        if (i < count(s))
++        {
++            s->sel = i;
++            draw();             /* show the choice before a slow step */
++            open_row();
++        }
++    }
++    else if (s->id == S_COVERS)
++    {
++        if (x < 60 || x > 260)
++            move(x < 60 ? -1 : 1);
++        else
++            open_row();
++    }
++    else if (s->id == S_USB)
++    {
++        if (y > 350 && y < 426)
++            to_pc();
++    }
++    else if (s->id == S_NOW && now.path[0])
++    {
++        if (y >= NOW_Y + 8 && y < NOW_Y + 50)
++            seek((long long)now.length * MAX(0, MIN(x - 17, 286)) / 286);
++        else if (y >= NOW_Y + 50)
++        {
++            if (x < 112)
++                skip(-1);
++            else if (x > 208)
++                skip(1);
++            else
++                toggle();
++        }
++        dirty = true;
++    }
++}
++
++static struct { bool down, drag, strip; int x0, y0, y, top0, sel0; long last; int speed; } fin;
++
++static void finger(int x, int y, bool up)
++{
++    struct scr *s = top_scr;
++
++    if (up)
++    {
++        if (!fin.down)
++            return;
++        fin.down = false;
++        if (fin.strip)
++        {
++            letter_shown = 0;
++            dirty = true;
++        }
++        else if (!fin.drag)
++            tap(fin.x0, fin.y0);
++        else if (TIME_AFTER(current_tick, fin.last + HZ / 10))
++            fin.speed = 0;          /* stood still before it was lifted */
++        return;
++    }
++    if (!fin.down)
++    {
++        fin.down = true;
++        fin.drag = false;
++        fin.strip = is_list(s->id) && has_strip(s) && x >= LCD_WIDTH - 30 && y >= BAR && y < BAR + list_height(s);
++        fin.x0 = x;
++        fin.y0 = fin.y = y;
++        fin.top0 = s->top;
++        fin.sel0 = s->sel;
++        fin.last = current_tick;
++        fin.speed = 0;
++        if (fin.strip)
++            jump_letter(y);
++        return;
++    }
++    if (fin.strip)
++    {
++        jump_letter(y);
++        return;
++    }
++    if (!fin.drag && (abs(y - fin.y0) > 12 || abs(x - fin.x0) > 16))
++        fin.drag = true;
++    if (!fin.drag)
++        return;
++    if (is_list(s->id) && s->id != S_HOME)
++    {
++        if (y != fin.y)
++        {
++            int dt = MAX(1, current_tick - fin.last);
++            fin.speed = (fin.speed + (fin.y - y) * 16 / dt) / 2;    /* pixels per tick, 16ths */
++            fin.last = current_tick;
++        }
++        s->top = fin.top0 + fin.y0 - y;
++        clamp_top(s);
++        dirty = true;
++    }
++    else if (s->id == S_COVERS)
++    {
++        int k = MAX(0, MIN(fin.sel0 + (fin.x0 - x) / 50, count(s) - 1));
++        if (k != s->sel)
++        {
++            s->sel = k;
++            dirty = true;
++        }
++    }
++    else if (s->id == S_NOW && fin.y0 >= NOW_Y + 8 && fin.y0 < NOW_Y + 50 && now.path[0])
++    {
++        seek((long long)now.length * MAX(0, MIN(x - 17, 286)) / 286);
++        dirty = true;
++    }
++    fin.y = y;
++}
++
++static void key(long b)
++{
++    switch (b & ~BUTTON_REPEAT)
++    {
++    case BUTTON_VOL_UP: volume_add(4); break;
++    case BUTTON_VOL_DOWN: volume_add(-4); break;
++    case BUTTON_PREV: move(-1); break;
++    case BUTTON_NEXT: move(1); break;
++    }
++    if (b & BUTTON_REPEAT)
++        return;
++    switch (b)
++    {
++    case BUTTON_PLAY: toggle(); break;
++    case BUTTON_ERIS_PRESS:
++        if (is_list(top_scr->id) || top_scr->id == S_COVERS)
++            open_row();
++        else if (top_scr->id == S_USB)
++            to_pc();
++        else
++            toggle();
++        break;
++    case BUTTON_ERIS_BACK: go_back(); break;
++    case BUTTON_ERIS_HOME: depth = 0; dirty = true; break;
++    case BUTTON_ERIS_SEARCH:
++        if (top_scr->id != S_SONGS)
++            push(S_SONGS, 0);
++        break;
++    case BUTTON_POWER | BUTTON_REL: backlight_off(); break;
++    }
++}
++
++/* load one cover that the screen wants; true if there was one */
++static bool load_cover(void)
++{
++    struct scr *s = top_scr;
++    struct row r;
++
++    if (now.path[0] && now.album_id >= 0 && lib_load(now.album_id))
++        return true;
++    if (s->id == S_HOME && !now.path[0] && lib_albums())
++        return lib_load(lib_album_by_name(0));
++    if (s->id == S_COVERS)
++        for (int k = 0; k <= 2; k++)
++        {
++            if (s->sel + k < count(s) && lib_load(lib_album_by_name(s->sel + k)))
++                return true;
++            if (s->sel - k >= 0 && lib_load(lib_album_by_name(s->sel - k)))
++                return true;
++        }
++    if (s->id == S_ALBUMS || s->id == S_ARTIST)
++        for (int i = s->top / ROW; i < count(s) && i * ROW < s->top + list_height(s); i++)
++        {
++            get_row(s, i, &r);
++            if (!lib_thumb(r.album) && lib_load(r.album))
++                return true;
++        }
++    return false;
++}
++
++void eris_ui(void)
++{
++    long second = 0;
++    bool was_playing = false, was_lit = true, was_cable = false;
++    int was_battery = -1;
++    bool swallow = false;
++
++    f_small = font_load(FONT_DIR "/eris-small.fnt");
++    f_row = font_load(FONT_DIR "/eris-row.fnt");
++    f_big = font_load(FONT_DIR "/eris-big.fnt");
++    if (f_small < 0 || f_row < 0 || f_big < 0)
++        panicf("fonts missing: %d %d %d", f_small, f_row, f_big);
++    touchscreen_set_mode(TOUCHSCREEN_POINT);
++    audio_enable_speaker(global_settings.speaker_mode);
++    lib_start();
++    st[0] = (struct scr){ S_HOME, 0, 0, 0 };
++    button_clear_queue();
++
++    while (1)
++    {
++        struct scr *s = top_scr;
++        bool lit = is_backlight_on(true);
++
++        if (fin.speed && !fin.down)     /* the list rolls on and slows down */
++        {
++            int old = s->top;
++            s->top += fin.speed * 2 / 16;
++            clamp_top(s);
++            fin.speed = fin.speed * 15 / 16;
++            if (s->top == old || !is_list(s->id))
++                fin.speed = 0;
++            dirty = true;
++        }
++        if (lit && !was_lit)
++            dirty = true;
++        was_lit = lit;
++        if (dirty && lit)
++        {
++            dirty = false;
++            draw();
++        }
++        long b = button_get_w_tmo(fin.speed ? 2 : lit ? HZ / 5 : HZ);
++        if (b == BUTTON_NONE)
++        {
++            bool p = playing(), cable = power_input_present();
++            int bat = battery_level();
++            if (now_update() || p != was_playing || bat != was_battery || cable != was_cable)
++                dirty = true;
++            was_playing = p;
++            was_battery = bat;
++            was_cable = cable;
++            if (!fin.speed && lit && load_cover())
++                dirty = true;
++            if (s->id == S_NOW && now.path[0] && lit && !dirty &&
++                (now.elapsed / 1000 != second || (volume_until && TIME_AFTER(current_tick, volume_until))))
++            {
++                if (volume_until && TIME_AFTER(current_tick, volume_until))
++                    volume_until = 0;
++                second = now.elapsed / 1000;
++                draw_progress();
++                lcd_update_rect(0, NOW_Y, LCD_WIDTH, 44);
++            }
++            continue;
++        }
++        if (b & SYS_EVENT)
++        {
++            default_event_handler(b);
++            dirty = true;
++            continue;
++        }
++        if (b & BUTTON_TOUCHSCREEN)
++        {
++            intptr_t d = button_get_data();
++            finger(d >> 16 & 0xffff, d & 0xffff, b & BUTTON_REL);
++            continue;
++        }
++        /* a key that only lights the screen; volume and play work in the dark */
++        if (!lit && !(b & BUTTON_REL))
++            swallow = !(b & (BUTTON_VOL_UP | BUTTON_VOL_DOWN | BUTTON_PLAY));
++        if (swallow)
++        {
++            if (b & BUTTON_REL)
++                swallow = false;
++            continue;
++        }
++        fin.speed = 0;
++        now_update();
++        key(b);
++    }
++}
+diff --git a/apps/eris_ui.h b/apps/eris_ui.h
+new file mode 100644
+index 0000000..58af32b
+--- /dev/null
++++ b/apps/eris_ui.h
+@@ -0,0 +1,40 @@
++/* The music player's own interface for the HTC Droid Eris: eris_ui.c draws, eris_library.c knows the songs. */
++#ifndef ERIS_UI_H
++#define ERIS_UI_H
++
++#include <stdbool.h>
++#include "lcd.h"
++
++#define LIB_COVER 236   /* covers are kept as squares of this size */
++#define LIB_THUMB 34    /* and this size for list rows */
++
++struct lib_song { const char *path, *title, *artist, *album_name; int album, track; };
++struct lib_album { const char *name, *artist; int first, n; fb_data *thumb; bool tried; };
++struct lib_artist { const char *name; int first, n; };      /* albums from first on */
++
++void eris_ui(void);
++void eris_ui_message(const char *big, const char *small);
++void eris_usb_drive(void);      /* firmware/target/hosted/hiby/eris/usb-eris.c */
++
++void lib_start(void);           /* read the library; look for songs if there is none or the card was with a PC */
++void lib_update(void);          /* look for new songs now */
++void lib_mark_changed(void);    /* look for new songs at the next start */
++int lib_songs(void);
++int lib_albums(void);
++int lib_artists(void);
++int lib_playlists(void);
++const struct lib_song *lib_song(int i);
++const struct lib_album *lib_album(int i);
++const struct lib_artist *lib_artist(int i);
++int lib_song_by_name(int i);    /* songs are kept by artist, album and track: this is the i-th by title */
++int lib_album_by_name(int i);
++int lib_find(const char *path); /* -1: not in the library */
++const char *lib_sortname(const char *s);        /* without a leading "The " */
++const char *lib_playlist_name(int i);
++const char *lib_playlist_dir(int i);
++const char *lib_playlist_file(int i);
++const fb_data *lib_cover(int album);    /* NULL: none, or not loaded yet */
++const fb_data *lib_thumb(int album);
++bool lib_load(int album);       /* load the cover if that was not tried yet; true if there is a new one */
++
++#endif
+diff --git a/apps/main.c b/apps/main.c
+index a848f30..422bedd 100644
+--- a/apps/main.c
++++ b/apps/main.c
+@@ -46,6 +46,9 @@
+ #endif
+ #include "audio.h"
+ #include "settings.h"
++#ifdef HTC_ERIS
++#include "eris_ui.h"
++#endif
+ #include "backlight.h"
+ #include "status.h"
+ #include "debug_menu.h"
+@@ -244,6 +247,9 @@ int main(void)
+     /* no calls INIT_ATTR functions after this point anymore!
+      * see definition of INIT_ATTR in config.h */
+     CHART(">root_menu");
++#ifdef HTC_ERIS
++    eris_ui();
++#endif
+     root_menu();
+ }
+ 
 diff --git a/firmware/SOURCES b/firmware/SOURCES
 index b11e402..ee8d435 100644
 --- a/firmware/SOURCES
@@ -184,7 +2077,7 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..ad2175a 100644
+index 1c5e2ab..f992521 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
 @@ -50,7 +50,17 @@
@@ -233,7 +2126,18 @@ index 1c5e2ab..ad2175a 100644
      poll_fds[i].fd = fd >= 0 ? fd : -1;
      if(fd >= 0)
      {
-@@ -204,6 +235,10 @@ int button_read_device(BDATA)
+@@ -186,6 +217,10 @@ int button_read_device(BDATA)
+ {
+     static int button_bitmap = 0;
+     struct input_event event;
++#ifdef HTC_ERIS
++    /* in a pocket: with the screen dark only real keys count, not glass and ball */
++    const bool dark = !is_backlight_on(true);
++#endif
+ 
+ #if defined(HAVE_BUTTON_DATA) && !defined(HAVE_TOUCHSCREEN)
+     (void)data;
+@@ -204,6 +239,10 @@ int button_read_device(BDATA)
      }
  #endif
  
@@ -244,7 +2148,18 @@ index 1c5e2ab..ad2175a 100644
      /* check if there are any events pending and process them */
      while(poll(poll_fds, num_devices, 0)) {
          for(int i = 0; i < num_devices; i++) {
-@@ -263,6 +298,12 @@ int button_read_device(BDATA)
+@@ -215,6 +254,10 @@ int button_read_device(BDATA)
+                     case EV_KEY: {
+                         /* map linux event code to rockbox button bitmap */
+                         int bmap = button_map(event.code);
++#ifdef HTC_ERIS
++                        if (event.value && dark)
++                            bmap &= ~BUTTON_ERIS_SOFT;
++#endif
+ 
+                         /* event.value == 0x10000 means press
+                          * event.value == 0 means release
+@@ -263,6 +306,12 @@ int button_read_device(BDATA)
                          }
                          break;
                      }
@@ -257,13 +2172,13 @@ index 1c5e2ab..ad2175a 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,8 +356,25 @@ int button_read_device(BDATA)
+@@ -315,9 +364,30 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  
 +#ifdef HTC_ERIS
 +    /* trackball: one list line per step, at most 4 at a time */
-+    if (ball)
++    if (ball && !dark)
 +    {
 +        int steps = MIN(abs(ball), 4);
 +        backlight_on();
@@ -281,14 +2196,19 @@ index 1c5e2ab..ad2175a 100644
      int touch = touchscreen_to_pixels(_last_x, _last_y, data);
 +#endif
  
++#ifdef HTC_ERIS
++    if (dark)
++        return button_bitmap;
++#endif
      if(_last_touch_state == TOUCHSCREEN_STATE_DOWN)
      {
+         return button_bitmap | touch;
 diff --git a/firmware/target/hosted/hiby/eris/button-eris.c b/firmware/target/hosted/hiby/eris/button-eris.c
 new file mode 100644
-index 0000000..2afad3e
+index 0000000..98941e4
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/button-eris.c
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,61 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -330,28 +2250,32 @@ index 0000000..2afad3e
 +        case KEY_VOLUMEUP:
 +            return BUTTON_VOL_UP;
 +        case BTN_LEFT:
++            return BUTTON_ERIS_PRESS;
 +        case KEY_SEND:
 +            return BUTTON_PLAY;
-+        case KEY_MENU:
-+            return BUTTON_PREV;
++        case KEY_HOME:
++        case KEY_HOMEPAGE:
++            return BUTTON_ERIS_HOME;
 +        case KEY_SEARCH:
-+            return BUTTON_NEXT;
++            return BUTTON_ERIS_SEARCH;
++        case KEY_MENU:
 +        case KEY_BACK:
++            return BUTTON_ERIS_BACK;
 +        case KEY_END:
 +        case KEY_POWER:
 +            return BUTTON_POWER;
 +        case BTN_TOUCH:
-+            return is_backlight_on(true) ? BUTTON_TOUCH : 0;
++            return BUTTON_TOUCH;
 +        default:
 +            return 0;
 +    }
 +}
 diff --git a/firmware/target/hosted/hiby/eris/button-target.h b/firmware/target/hosted/hiby/eris/button-target.h
 new file mode 100644
-index 0000000..a5edc51
+index 0000000..dce8150
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/button-target.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,65 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -384,7 +2308,12 @@ index 0000000..a5edc51
 +#define BUTTON_PLAY                 0x00000008
 +#define BUTTON_VOL_UP               0x00000010
 +#define BUTTON_VOL_DOWN             0x00000020
-+#define BUTTON_MAIN                 0x0000003f
++#define BUTTON_ERIS_BACK            0x00000080
++#define BUTTON_ERIS_HOME            0x00000100
++#define BUTTON_ERIS_SEARCH          0x00000200
++#define BUTTON_ERIS_PRESS           0x00000400 /* trackball */
++#define BUTTON_ERIS_SOFT            (BUTTON_ERIS_BACK | BUTTON_ERIS_HOME | BUTTON_ERIS_SEARCH)
++#define BUTTON_MAIN                 0x000007bf
 +
 +#define BUTTON_TOUCH                0x00000040
 +
@@ -562,10 +2491,10 @@ index 0000000..9022e04
 +};
 diff --git a/firmware/target/hosted/hiby/eris/usb-eris.c b/firmware/target/hosted/hiby/eris/usb-eris.c
 new file mode 100644
-index 0000000..319b9a8
+index 0000000..9636dd2
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/usb-eris.c
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,61 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -588,6 +2517,9 @@ index 0000000..319b9a8
 +#include "config.h"
 +#include "disk.h"
 +#include "usb.h"
++#include <fcntl.h>
++#include <signal.h>
++#include <unistd.h>
 +
 +/* The USB port carries a serial shell. The card stays with the player. */
 +int usb_detect(void)
@@ -612,6 +2544,17 @@ index 0000000..319b9a8
 +int disk_unmount_all(void)
 +{
 +    return 1;
++}
++
++/* Hand the card to the PC: boot/player-init sees the file and the end of the player, lends the card and starts the
++ * player again afterwards. */
++void eris_usb_drive(void)
++{
++    int fd = creat("/tmp/usb", 0666);
++    if (fd >= 0)
++        close(fd);
++    sync();
++    kill(getpid(), SIGKILL);
 +}
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
 index 10b379b..3e086b5 100644
