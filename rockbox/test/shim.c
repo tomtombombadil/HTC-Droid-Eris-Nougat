@@ -31,6 +31,10 @@ static int my_open(const char *path, int flags, int mode)
 		return ev = real(DIR "event0", O_RDWR | O_NONBLOCK);
 	if (!strncmp(path, "/dev/input/", 11))
 		return -1;
+	if (!strcmp(path, "/sys/power/state"))	/* sleeps no time at all, but takes notes */
+		return real(DIR "slept", O_WRONLY | O_CREAT | O_APPEND, 0644);
+	if (!strcmp(path, "/sys/module/hero_suspend/parameters/last"))
+		return real(DIR "last", O_RDONLY);
 	fd = real(path, flags, mode);
 	return fd;
 }

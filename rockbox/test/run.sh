@@ -5,7 +5,7 @@ set -u
 D=$(readlink -f "$1"); W=$2; OUT=$3/screens; HERE=$(cd "$(dirname "$0")" && pwd); T=arm-linux-gnueabi; E=/tmp/eris
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
-head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt $E/plug; mkfifo $E/event0
+head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt $E/plug $E/slept $E/stall; mkfifo $E/event0
 python3 "$HERE/tones.py" make "$D/Music" || exit 1
 sudo ln -sfn "$D" /sd
 $T-gcc -march=armv6 -marm -mfloat-abi=soft -shared -fPIC -O1 -w -U_FILE_OFFSET_BITS -U_TIME_BITS -o "$W/shim.so" "$HERE/shim.c" -ldl -lasound || exit 1
@@ -50,9 +50,18 @@ key 172; sleep 1; want lit "before the lock"; key 107; sleep 2; want dark "power
 tap 100 98; key 158; key 115; ball 1; sleep 2; want dark "locked, touched"
 key 107; sleep 2; want lit "power tapped again"; shot 18-unlocked 0
 for i in $(seq 90); do lit || break; sleep 1; done; echo "dark by itself after $i s"; want dark "left alone"; sleep 1
-tap 100 98; sleep 2; want lit "touched"; shot 19-touched 0
+t=$(date +%s%N); tap 100 98; for i in $(seq 60); do lit && break; sleep 0.05; done; echo "lit $((($(date +%s%N) - t) / 1000000)) ms after the touch"; sleep 2; want lit "touched"; shot 19-touched 0
 [ "$(page)" = "$add" ] && { echo "the touch that lit the screen also pressed a row"; lock=0; }
 tap 100 98; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
+# deep sleep: never with a cable; without one soon after the lock, and again after a wake-up that no key caused
+echo 'tries 1 slept 1 ret 0 collapsed 1 exit 0 reason 0x8 pin -1' > $E/last
+slept() { stat -c %s $E/slept 2>/dev/null || echo 0; }
+[ $(slept) = 0 ] || { echo "it slept with the cable in"; lock=0; }
+key 172; sleep 1; echo 0 > $E/ps/usb/online; echo Discharging > $E/ps/battery/status; sleep 3
+[ $(slept) = 0 ] || { echo "it slept with the screen lit"; lock=0; }
+key 107; sleep 1; [ $(slept) = 0 ] || { echo "it slept at once"; lock=0; }
+sleep 8; n=$(slept); [ $n -ge 6 ] || { echo "locked, no cable, and it did not sleep twice"; lock=0; }; echo "slept $((n / 3)) times in 8 s"
+want dark "woken by no key"; echo 1 > $E/ps/usb/online; key 107; sleep 2; want lit "power tapped after sleep"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 grep "^GAP" "$OUT/player.log"

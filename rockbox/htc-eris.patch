@@ -565,10 +565,10 @@ index 0000000..6baf2f1
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..54ee7cf
+index 0000000..c94ce1b
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,1338 @@
+@@ -0,0 +1,1344 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -1697,8 +1697,11 @@ index 0000000..54ee7cf
 +    fin.y = y;
 +}
 +
++static long sleep_at;       /* when the phone may go to sleep, see idle_sleep() */
++
 +static void lock(bool on)
 +{
++    sleep_at = current_tick + 3 * HZ;
 +    eris_locked = on;
 +    backlight_on_ignore(on, 0);
 +    if (on)
@@ -1750,7 +1753,6 @@ index 0000000..54ee7cf
 +
 +/* Nothing plays, the screen is dark, no cable: let the whole phone sleep. Every wake-up that no key caused (the modem has
 + * something to say) ends in sleep again. If the kernel cannot sleep, the phone switches off after the idle time instead. */
-+static long sleep_at;
 +
 +static void idle_sleep(bool lit)
 +{
@@ -1807,6 +1809,7 @@ index 0000000..54ee7cf
 +    bool was_playing = false, was_lit = true, was_cable = false;
 +    int was_battery = -1;
 +    bool swallow = false;
++    long soon = current_tick;   /* something woke the screen: draw as soon as it is on */
 +
 +    f_small = font_load(FONT_DIR "/eris-small.fnt");
 +    f_row = font_load(FONT_DIR "/eris-row.fnt");
@@ -1848,7 +1851,7 @@ index 0000000..54ee7cf
 +            dirty = false;
 +            draw();
 +        }
-+        long b = button_get_w_tmo(fin.speed ? 2 : lit ? HZ / 5 : HZ);
++        long b = button_get_w_tmo(fin.speed ? 2 : lit ? HZ / 5 : TIME_BEFORE(current_tick, soon) ? HZ / 50 : HZ);
 +        if (b == BUTTON_NONE)
 +        {
 +            bool p = playing(), cable = power_input_present();
@@ -1890,9 +1893,12 @@ index 0000000..54ee7cf
 +            {
 +                lock(false);
 +                swallow = true;
++                soon = current_tick + HZ;
 +            }
 +            continue;
 +        }
++        if (!lit)
++            soon = current_tick + HZ;
 +        /* a key that only lights the screen; volume and play work in the dark */
 +        if (!lit && !(b & BUTTON_REL))
 +            swallow = !(b & (BUTTON_VOL_UP | BUTTON_VOL_DOWN | BUTTON_PLAY));
@@ -2186,7 +2192,7 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..e119b7e 100644
+index 1c5e2ab..24e4c02 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
 @@ -50,7 +50,19 @@
@@ -2330,7 +2336,7 @@ index 1c5e2ab..e119b7e 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,9 +401,39 @@ int button_read_device(BDATA)
+@@ -315,9 +401,40 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  
@@ -2363,6 +2369,7 @@ index 1c5e2ab..e119b7e 100644
 +    {
 +        backlight_on();
 +        reset_poweroff_timer();
++        button_queue_post(BUTTON_REL, 0);       /* no key at all: the interface looks up and draws */
 +    }
 +    if (dark || ignore_touch)
 +        return button_bitmap;
