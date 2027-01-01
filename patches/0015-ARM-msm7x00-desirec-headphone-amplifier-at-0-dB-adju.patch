@@ -1,0 +1,73 @@
+From 14d00926daf66de42a23d0881fd21a6099f54a14 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 11:37:47 -0500
+Subject: [PATCH] ARM: msm7x00: desirec: headphone amplifier at 0 dB,
+ adjustable
+
+HTC's +3.6 dB on top of full-scale music distorts at high volume, low notes first.
+---
+ arch/arm/mach-msm7x00/smd/desirec_hpamp.c | 35 ++++++++++++++++++++++-
+ 1 file changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/mach-msm7x00/smd/desirec_hpamp.c b/arch/arm/mach-msm7x00/smd/desirec_hpamp.c
+index 5f327cc..b2c15d4 100644
+--- a/arch/arm/mach-msm7x00/smd/desirec_hpamp.c
++++ b/arch/arm/mach-msm7x00/smd/desirec_hpamp.c
+@@ -22,13 +22,23 @@
+ static struct i2c_client *amp;
+ static struct gpio_desc *amp_power;
+ static DEFINE_MUTEX(amp_lock);
++static bool amp_on;
++
++/*
++ * Volume register, 0 to 63: 63 = +4 dB, about 0.45 dB a step from 38 up (drivers: sound/soc/codecs/tpa6130a2.c). HTC used
++ * 62 = +3.6 dB; with loud music that distorts, bass first. 54 = 0 dB. Changeable while it plays.
++ */
++static unsigned int amp_volume = 54;
+ 
+ static int hpamp_set(int on)
+ {
+-	static const u8 off_cmd[] = { 1, 0xc1 }, on_cmd[] = { 1, 0xc0, 0x3e };	/* control, then volume */
++	static const u8 off_cmd[] = { 1, 0xc1 };
++	u8 on_cmd[] = { 1, 0xc0, 0 };	/* control, then volume */
+ 	int ret;
+ 
+ 	mutex_lock(&amp_lock);
++	on_cmd[2] = amp_volume;
++	amp_on = on;
+ 	if (on) {
+ 		gpiod_set_value_cansleep(amp_power, 1);
+ 		msleep(10);
+@@ -42,6 +52,29 @@ static int hpamp_set(int on)
+ 	return ret < 0 ? ret : 0;
+ }
+ 
++static int hpamp_volume_set(const char *val, const struct kernel_param *kp)
++{
++	int ret = param_set_uint_minmax(val, kp, 0, 63);
++
++	if (ret || !amp)
++		return ret;
++	mutex_lock(&amp_lock);
++	if (amp_on) {
++		u8 cmd[] = { 2, amp_volume };
++
++		ret = i2c_master_send(amp, cmd, sizeof(cmd));
++	}
++	mutex_unlock(&amp_lock);
++	return ret < 0 ? ret : 0;
++}
++
++static const struct kernel_param_ops hpamp_volume_ops = {
++	.set = hpamp_volume_set,
++	.get = param_get_uint,
++};
++module_param_cb(volume, &hpamp_volume_ops, &amp_volume, 0644);
++MODULE_PARM_DESC(volume, "amplifier volume, 0 to 63, 54 = 0 dB");
++
+ static int hpamp_call(struct msm_rpc_server *server, struct rpc_request_hdr *req, unsigned len)
+ {
+ 	if (req->procedure == HEADSET_CTL_PROC)
+-- 
+2.56.1.windows.2
+
