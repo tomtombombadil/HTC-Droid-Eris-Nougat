@@ -33,4 +33,4 @@ off)
 	[ -e $T ] && echo 1 > $T
 	echo > $R/off;;
 esac
-rmdir /tmp/bt.lock 2>/dev/null
+rm -rf /tmp/bt.lock 2>/dev/null

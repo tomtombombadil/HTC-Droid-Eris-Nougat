@@ -922,7 +922,7 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..49d8fd1
+index 0000000..00549e2
 --- /dev/null
 +++ b/apps/eris_ui.c
 @@ -0,0 +1,2546 @@
@@ -2679,7 +2679,7 @@ index 0000000..49d8fd1
 +        text(f_small, 12, y + 20, LCD_WIDTH - 24, 1, GREY, "and type this where the address goes:");
 +        rect(16, y + 48, LCD_WIDTH - 32, 60, L.track);
 +        text(f_menu, 20, y + 48 + (60 - font_get(f_menu)->height) / 2, LCD_WIDTH - 40, 1, INK, net_now.addr);
-+        snprintf(t, sizeof(t), "Both have to be in %s", net_now.name);
++        snprintf(t, sizeof(t), "Same network needed: %s", net_now.name);
 +        text(f_small, 12, y + 118, LCD_WIDTH - 24, 1, GREY, t);
 +        if (net_now.busy[0])
 +        {
