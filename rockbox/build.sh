@@ -41,6 +41,8 @@ L=/usr/$T/lib
 echo "-- Bluetooth"
 NOTEST=1 bash "$ROOT/rockbox/bt/build.sh" "$W/bt" "$W/bt-out"; cp "$W/bt-out/eris-bt" "$ROOT/rockbox/bt/bt.sh" "$W/bt-out/sbc-license.txt" "$P/"
 mkdir -p "$P/firmware/ti-connectivity"; cp "$W/bt-out/TIInit_5.3.53.bts" "$P/firmware/ti-connectivity/"
+echo "-- Wi-Fi"
+NOTEST=1 bash "$ROOT/rockbox/net/build.sh" "$W/net" "$W/net-out"; cp "$W/net-out/"* "$ROOT/rockbox/net/net.sh" "$P/"
 cp -L $L/ld-linux.so.3 "$P/"; cp -L $L/{libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libasound.so.2} "$P/lib/"
 # gcc's helper library, if anything asks for it
 cp -L "$(readlink -f "$($T-gcc -print-file-name=libgcc_s.so.1)")" "$P/lib/libgcc_s.so.1"

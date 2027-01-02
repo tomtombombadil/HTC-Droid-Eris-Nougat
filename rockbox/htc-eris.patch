@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..b5d2edb
+index 0000000..53afa18
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2288 @@
+@@ -0,0 +1,2532 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -956,6 +956,7 @@ index 0000000..b5d2edb
 +#include "sound.h"
 +#include "settings.h"
 +#include "bt-eris.h"
++#include "net-eris.h"
 +#include "pcm-alsa.h"
 +#include "playlist.h"
 +#include "playback.h"
@@ -985,8 +986,8 @@ index 0000000..b5d2edb
 +#define RED     0xd0342c
 +
 +enum { S_HOME, S_MUSIC, S_ARTISTS, S_ARTIST, S_ALBUMS, S_ALBUM, S_SONGS, S_PLAYLISTS, S_PLAYLIST, S_REMOVE, S_PICK,
-+       S_SETTINGS, S_EQ, S_BT, S_ABOUT,       /* up to here: lists */
-+       S_NOW, S_COVERS, S_USB, S_KEYS, S_SHEET, S_CONFIRM };
++       S_SETTINGS, S_EQ, S_BT, S_ADD, S_NETS, S_ABOUT,       /* up to here: lists */
++       S_NOW, S_COVERS, S_USB, S_WIFI, S_KEYS, S_SHEET, S_CONFIRM };
 +
 +struct scr { int id, arg, sel, top; bool rm; };         /* top: how far the list is scrolled, in pixels; rm: with trash cans */
 +struct row { const char *label, *sub, *value; int album; };
@@ -1001,10 +1002,12 @@ index 0000000..b5d2edb
 +static long toast_until;
 +
 +/* what the panel of a long press is about */
-+enum { K_SONG, K_ALBUM, K_ARTIST, K_LIST, K_ENTRY, K_BT };
++enum { K_SONG, K_ALBUM, K_ARTIST, K_LIST, K_ENTRY, K_BT, K_NET };
 +static struct { int kind, id, line, depth; bool rename; } act;
 +static struct { int list, n, *song, *line; } pl;        /* the playlist that is open */
-+static char typed[41];
++static char typed[64];
++static struct net_ap key_for;       /* the network whose password is typed; no name: the keyboard is for a playlist */
++static int shift;
 +
 +static void say(const char *fmt, ...) ATTRIBUTE_PRINTF(1, 2);
 +static void say(const char *fmt, ...)
@@ -1204,6 +1207,7 @@ index 0000000..b5d2edb
 +static void push(int id, int arg);
 +static void trash(int i);
 +static void long_row(int i);
++static void go_back(void);
 +
 +static void play(const int *songs, int n, int start)
 +{
@@ -1600,6 +1604,99 @@ index 0000000..b5d2edb
 +    }
 +}
 +
++/* ---------------------------------------------------------------- Wi-Fi */
++
++static struct { bool on, seen; int files; long polled, alive; } net;
++
++/* Wi-Fi runs while its page is open and no longer. Songs that came are looked up afterwards, not in between: that takes the screen */
++static void net_switch(bool on)
++{
++    if (net.on == on)
++        return;
++    net.on = on;
++    net.seen = false;
++    net.files = 0;
++    net.alive = current_tick;
++    net_power(on);
++    dirty = true;
++}
++
++static void net_close(void)
++{
++    int files = net.files;
++
++    net_switch(false);
++    net_poll();
++    if (files)
++        lib_update();
++}
++
++static void net_join(const struct net_ap *a)
++{
++    if (a->kind == 2)
++        say("This kind of network does not work");
++    else if (a->saved || !a->kind)
++    {
++        net_order("join", a->hex, NULL);
++        go_back();
++    }
++    else
++    {
++        key_for = *a;
++        typed[0] = 0;
++        shift = 0;
++        push(S_KEYS, 0);
++    }
++}
++
++static const char *net_status(const struct net_ap *a)
++{
++    bool it = !strcmp(a->name, net_now.name);
++
++    return it && net_now.state == NET_ON ? "Connected" : it && net_now.state == NET_JOINING ? "Connecting..." : a->kind == 2 ? "Does not work with this phone" :
++           a->saved ? a->level <= -100 ? "Saved, not in reach" : "Saved" : a->kind ? "Needs a password" : "Open to everybody";
++}
++
++static void net_tick(void)
++{
++    bool open = false;
++
++    for (int i = 0; i <= depth; i++)
++        open |= st[i].id == S_WIFI;
++    if (!open)
++    {
++        if (net.on)
++            net_close();
++        return;
++    }
++    if (!net.on)
++        net_switch(true);
++    if (TIME_BEFORE(current_tick, net.polled + HZ / 3))
++        return;
++    net.polled = current_tick;
++    if (net_poll())
++    {
++        dirty = true;
++        net.alive = current_tick;
++        if (net_now.files && !net.files)
++            lib_mark_changed();         /* in case the battery runs out meanwhile */
++        net.files = net_now.files;
++        /* nothing saved that is in reach: show what there is */
++        if (!net.seen && net_now.state == NET_IDLE && net_now.n && top_scr->id == S_WIFI)
++        {
++            net.seen = true;
++            push(S_NETS, 0);
++        }
++        if (net_now.state == NET_ON)
++            net.seen = true;
++    }
++    if (!net_now.busy[0] && TIME_AFTER(current_tick, net.alive + 15 * 60 * HZ))
++    {
++        depth = 0;                      /* forgotten: do not drain the battery */
++        dirty = true;
++    }
++}
++
 +/* ---------------------------------------------------------------- lists */
 +
 +static bool is_list(int id)
@@ -1625,6 +1722,8 @@ index 0000000..b5d2edb
 +    case S_SETTINGS: return SET_N;
 +    case S_EQ: return ARRAYLEN(eq_t);
 +    case S_BT: return bt_rows();
++    case S_ADD: return 2;
++    case S_NETS: return net_now.n + 1;
 +    case S_ABOUT: return 4;
 +    }
 +    return 0;
@@ -1716,6 +1815,22 @@ index 0000000..b5d2edb
 +            r->sub = bt_status(&bt_now.dev[i - 2]);
 +        }
 +        break;
++    case S_ADD:
++        r->label = i ? "With a USB Cable" : "Over Wi-Fi";
++        r->sub = i ? "The phone shows up as a drive" : "From any web browser";
++        break;
++    case S_NETS:
++        if (!i)
++        {
++            r->label = net_now.state == NET_SCANNING ? "Searching..." : "Search Again";
++            r->sub = net_now.n ? "Pick your network" : "No network yet";
++        }
++        else
++        {
++            r->label = net_now.ap[i - 1].name;
++            r->sub = net_status(&net_now.ap[i - 1]);
++        }
++        break;
 +    case S_ABOUT:
 +        snprintf(buf[0], sizeof(buf[0]), "%d", lib_songs());
 +        snprintf(buf[1], sizeof(buf[1]), "%d", lib_albums());
@@ -1749,10 +1864,12 @@ index 0000000..b5d2edb
 +    case S_PLAYLISTS: return "Playlists";
 +    case S_PLAYLIST: return lib_playlist_name(s->arg);
 +    case S_PICK: return "Add to Playlist";
-+    case S_KEYS: return act.rename ? "Rename" : "New Playlist";
++    case S_KEYS: return key_for.hex[0] ? "Password" : act.rename ? "Rename" : "New Playlist";
 +    case S_SETTINGS: return "Settings";
 +    case S_EQ: return "Equalizer";
 +    case S_BT: return "Bluetooth";
++    case S_WIFI: return "Wi-Fi";
++    case S_NETS: return "Networks";
 +    case S_ABOUT: return "About";
 +    case S_NOW: return "Now Playing";
 +    case S_COVERS: return "Covers";
@@ -1824,6 +1941,8 @@ index 0000000..b5d2edb
 +
 +static const char *act_name(void)
 +{
++    if (act.kind == K_NET)
++        return net_now.ap[act.id].name;
 +    if (act.kind == K_BT)
 +        return bt_now.dev[act.id].name;
 +    return act.kind == K_ALBUM ? lib_album(act.id)->name : act.kind == K_ARTIST ? lib_artist(act.id)->name :
@@ -1851,6 +1970,12 @@ index 0000000..b5d2edb
 +            return false;
 +        act.kind = K_BT;
 +        act.id = i - 2;
++        break;
++    case S_NETS:
++        if (!i || !net_now.ap[i - 1].saved)
++            return false;
++        act.kind = K_NET;
++        act.id = i - 1;
 +        break;
 +    case S_PLAYLIST: act.kind = K_ENTRY; act.id = pl.song[i]; act.line = pl.line[i]; break;
 +    default: return false;
@@ -1954,7 +2079,7 @@ index 0000000..b5d2edb
 +{
 +    static const char * const t[][3] = { { "Add to Playlist", "Remove" }, { "Add to Playlist", "Remove" },
 +        { "Add to Playlist", "Remove" }, { "Rename", "Remove" }, { "Add to Playlist", "Remove from Playlist", "Delete from Phone" },
-+        { "Connect", "Forget" } };
++        { "Connect", "Forget" }, { "Connect", "Forget" } };
 +    if (act.kind == K_BT && !i && !strcmp(bt_now.dev[act.id].addr, bt_now.music_addr))
 +        return "Disconnect";
 +    return i < 3 ? t[act.kind][i] : NULL;
@@ -1969,6 +2094,7 @@ index 0000000..b5d2edb
 +{
 +    strlcpy(typed, first, sizeof(typed));
 +    act.rename = rename;
++    key_for.hex[0] = 0;
 +    push(S_KEYS, 0);
 +}
 +
@@ -1977,7 +2103,15 @@ index 0000000..b5d2edb
 +    const char *o = option(i);
 +
 +    depth = act.depth;
-+    if (act.kind == K_BT)
++    if (act.kind == K_NET)
++    {
++        struct net_ap a = net_now.ap[act.id];
++        if (!strcmp(o, "Connect"))
++            net_join(&a);
++        else
++            net_order("forget", a.hex, NULL);
++    }
++    else if (act.kind == K_BT)
 +    {
 +        const struct bt_dev *d = &bt_now.dev[act.id];
 +        if (!strcmp(o, "Connect"))
@@ -2009,6 +2143,20 @@ index 0000000..b5d2edb
 +{
 +    char *e = typed + strlen(typed);
 +
++    if (key_for.hex[0])
++    {
++        if (e - typed < 8)
++        {
++            say("At least 8 letters");
++            return;
++        }
++        net_order("join", key_for.hex, typed);
++        key_for.hex[0] = 0;
++        go_back();              /* the keyboard, and the list */
++        if (top_scr->id == S_NETS)
++            go_back();
++        return;
++    }
 +    while (e > typed && e[-1] == ' ')
 +        *--e = 0;
 +    if (act.rename)
@@ -2057,7 +2205,7 @@ index 0000000..b5d2edb
 +{
 +    struct scr *s = top_scr;
 +    static const int home[] = { S_MUSIC, S_NOW, 0, S_SETTINGS };
-+    static const int music[] = { S_COVERS, S_PLAYLISTS, S_ARTISTS, S_ALBUMS, S_SONGS, S_USB, S_REMOVE };
++    static const int music[] = { S_COVERS, S_PLAYLISTS, S_ARTISTS, S_ALBUMS, S_SONGS, S_ADD, S_REMOVE };
 +    int n = count(s);
 +
 +    if (s->sel >= n)
@@ -2099,6 +2247,16 @@ index 0000000..b5d2edb
 +        break;
 +    }
 +    case S_SETTINGS: setting_tap(s->sel); break;
++    case S_ADD: push(s->sel ? S_USB : S_WIFI, 0); break;
++    case S_NETS:
++        if (!s->sel)
++            net_order("scan", NULL, NULL);
++        else
++        {
++            struct net_ap a = net_now.ap[s->sel - 1];
++            net_join(&a);
++        }
++        break;
 +    case S_BT:
 +        if (!s->sel)
 +            bt_switch(!bt.on);
@@ -2476,6 +2634,57 @@ index 0000000..b5d2edb
 +    text(f_row, 50, 360 + (56 - font_get(f_row)->height) / 2, 220, 1, WHITE, cable ? "Connect" : "Plug in the cable");
 +}
 +
++static void draw_wifi(void)
++{
++    static const signed char arc[3][2] = { { 12, 6 }, { 26, 20 }, { 40, 34 } };
++    char t[60];
++    bool on = net_now.state == NET_ON;
++    int y = BAR + 84;
++
++    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, PAPER);
++    /* the Wi-Fi sign */
++    for (int dy = -44; dy <= 0; dy++)
++        for (int dx = -abs(dy); dx <= abs(dy); dx++)
++            for (int i = 0; i < 3; i++)
++            {
++                int q = dx * dx + dy * dy;
++                if (q <= arc[i][0] * arc[i][0] && q >= arc[i][1] * arc[i][1])
++                    rect(160 + dx, y + dy, 1, 1, on ? BLUE1 : GREY);
++            }
++    rect(157, y - 3, 6, 6, on ? BLUE1 : GREY);
++    y += 24;
++    if (!on)
++    {
++        text(f_big, 12, y, LCD_WIDTH - 24, 1, INK, net_now.state == NET_FAILED ? "Wi-Fi does not work" : net_now.state == NET_JOINING ? "Connecting..." :
++             net_now.state == NET_IDLE ? "Not connected" : "Looking for your network...");
++        text(f_row, 12, y + 36, LCD_WIDTH - 24, 1, GREY, net_now.note[0] ? net_now.note : net_now.name);
++    }
++    else
++    {
++        text(f_small, 12, y, LCD_WIDTH - 24, 1, GREY, "On your computer, open a web browser");
++        text(f_small, 12, y + 20, LCD_WIDTH - 24, 1, GREY, "and type this where the address goes:");
++        rect(16, y + 48, LCD_WIDTH - 32, 60, L.track);
++        text(f_menu, 20, y + 48 + (60 - font_get(f_menu)->height) / 2, LCD_WIDTH - 40, 1, INK, net_now.addr);
++        snprintf(t, sizeof(t), "Both have to be in %s", net_now.name);
++        text(f_small, 12, y + 118, LCD_WIDTH - 24, 1, GREY, t);
++        if (net_now.busy[0])
++        {
++            text(f_row, 16, y + 158, LCD_WIDTH - 32, 1, INK, net_now.busy);
++            rect(16, y + 190, LCD_WIDTH - 32, 10, L.track);
++            shade(16, y + 190, (LCD_WIDTH - 32) * net_now.percent / 100, 10, BLUE1, BLUE2);
++        }
++        else if (net_now.files)
++        {
++            snprintf(t, sizeof(t), net_now.files == 1 ? "1 file received" : "%d files received", net_now.files);
++            text(f_row, 12, y + 158, LCD_WIDTH - 24, 1, INK, t);
++            text(f_small, 12, y + 186, LCD_WIDTH - 24, 1, GREY, "They show up when you leave this page");
++        }
++    }
++    rect(50, 404, 220, 52, L.frame);
++    rect(51, 405, 218, 50, PAPER);
++    text(f_row, 50, 404 + (52 - font_get(f_row)->height) / 2, 220, 1, INK, "Networks");
++}
++
 +/* a panel at the lower end, over the darkened page */
 +static int panel(int h)
 +{
@@ -2543,32 +2752,48 @@ index 0000000..b5d2edb
 +
 +/* ten keys in a row; the last row is '  space  done. Letters are large at the start of a word */
 +static const char * const keys[] = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm&,\b" };
++/* for passwords: small letters, large ones, signs */
++static const char * const pass_keys[] = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._\b" },
++                  * const sign_keys[] = { "!@#$%^&*()", "-_=+[]{}\\|", ";:'\"<>?/~`", ".,1234567\b" };
++static const char *key_row(int r)
++{
++    return key_for.hex[0] ? shift == 2 ? sign_keys[r] : pass_keys[r] : keys[r];
++}
 +#define KEYS_Y  220
 +#define KEY_H   52
 +
 +static bool large(void)
 +{
 +    size_t n = strlen(typed);
++    if (key_for.hex[0])
++        return shift == 1;
 +    return !n || typed[n - 1] == ' ';
 +}
 +
 +static void draw_keys(void)
 +{
 +    char c[2] = { 0, 0 };
-+    int y = KEYS_Y + 4 * KEY_H, w = MIN(width(f_big, typed), LCD_WIDTH - 60);
++    bool pass = key_for.hex[0];
++    const char *shown = typed;
++    int y = KEYS_Y + 4 * KEY_H;
++    while (width(f_big, shown) > LCD_WIDTH - 64)        /* long ones: the end counts */
++        shown++;
++    int w = width(f_big, shown);
++    char t[60];
++    snprintf(t, sizeof(t), pass ? "Password of %s" : "Name of the playlist", key_for.name);
 +
 +    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, PAPER);
-+    text(f_small, 20, BAR + 40, LCD_WIDTH - 40, 0, GREY, "Name of the playlist");
++    text(f_small, 20, BAR + 40, LCD_WIDTH - 40, 0, GREY, t);
 +    rect(16, BAR + 64, LCD_WIDTH - 32, 52, L.frame);
 +    rect(17, BAR + 65, LCD_WIDTH - 34, 50, PAPER);
-+    text(f_big, 28, BAR + 64 + (52 - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? typed : "My Playlist");
++    text(f_big, 28, BAR + 64 + (52 - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? shown : pass ? "" : "My Playlist");
 +    rect(typed[0] ? 30 + w : 25, BAR + 76, 2, 28, BLUE1);
 +    rect(0, KEYS_Y - 6, LCD_WIDTH, LCD_HEIGHT - KEYS_Y + 6, L.strip);
 +    for (int r = 0; r < 4; r++)
 +        for (int k = 0; k < 10; k++)
 +        {
 +            int x = k * 32, ky = KEYS_Y + r * KEY_H;
-+            c[0] = keys[r][k];
++            c[0] = key_row(r)[k];
 +            rect(x + 2, ky + 2, 28, KEY_H - 6, dark ? L.track : WHITE);
 +            if (c[0] == '\b')           /* rub out */
 +            {
@@ -2581,11 +2806,11 @@ index 0000000..b5d2edb
 +            text(f_row, x, ky + (KEY_H - 2 - font_get(f_row)->height) / 2, 32, 1, INK, c);
 +        }
 +    rect(2, y + 2, 60, KEY_H - 6, dark ? L.track : WHITE);
-+    text(f_row, 2, y + 14, 60, 1, INK, "'");
++    text(f_row, 2, y + 14, 60, 1, INK, !pass ? "'" : shift == 0 ? "ABC" : shift == 1 ? "#+=" : "abc");
 +    rect(66, y + 2, 156, KEY_H - 6, dark ? L.track : WHITE);
 +    text(f_small, 66, y + 16, 156, 1, GREY, "space");
 +    shade(226, y + 2, 92, KEY_H - 6, BLUE1, BLUE2);
-+    text(f_row, 226, y + 14, 92, 1, WHITE, "Done");
++    text(f_row, 226, y + 14, 92, 1, WHITE, pass ? "Join" : "Done");
 +}
 +
 +static void type_key(int x, int y)
@@ -2598,13 +2823,19 @@ index 0000000..b5d2edb
 +        return;
 +    if (r < 4)
 +    {
-+        c = keys[r][MIN(x / 32, 9)];
++        c = key_row(r)[MIN(x / 32, 9)];
 +        if (c >= 'a' && c <= 'z' && large())
 +            c -= 32;
 +    }
 +    else if (x >= 224)
 +    {
 +        typed_done();
++        return;
++    }
++    else if (x < 64 && key_for.hex[0])
++    {
++        shift = (shift + 1) % 3;
++        dirty = true;
 +        return;
 +    }
 +    else
@@ -2617,7 +2848,7 @@ index 0000000..b5d2edb
 +        if (n > 0)
 +            typed[n - 1] = 0;
 +    }
-+    else if (n + 1 < sizeof(typed) && (c != ' ' || (n && typed[n - 1] != ' ')))
++    else if (n + 1 < sizeof(typed) && (key_for.hex[0] || (n < 40 && (c != ' ' || (n && typed[n - 1] != ' ')))))
 +    {
 +        typed[n] = c;
 +        typed[n + 1] = 0;
@@ -2641,6 +2872,8 @@ index 0000000..b5d2edb
 +        draw_covers(s);
 +    else if (s->id == S_USB)
 +        draw_usb(false);
++    else if (s->id == S_WIFI)
++        draw_wifi();
 +    else if (s->id == S_KEYS)
 +        draw_keys();
 +    else
@@ -2682,6 +2915,8 @@ index 0000000..b5d2edb
 +    settings_save();
 +    status_save(true);
 +    playlist_shutdown();
++    if (net.on)
++        net_close();
 +    if (bt.on)
 +    {
 +        bt_power(false);        /* it must not touch the card meanwhile */
@@ -2777,6 +3012,11 @@ index 0000000..b5d2edb
 +            move(x < 60 ? -1 : 1);
 +        else
 +            open_row();
++    }
++    else if (s->id == S_WIFI)
++    {
++        if (y > 394 && y < 466)
++            push(S_NETS, 0);
 +    }
 +    else if (s->id == S_USB)
 +    {
@@ -2953,6 +3193,8 @@ index 0000000..b5d2edb
 +            open_row();
 +        else if (top_scr->id == S_USB)
 +            to_pc();
++        else if (top_scr->id == S_WIFI)
++            push(S_NETS, 0);
 +        else if (top_scr->id == S_SHEET)
 +        {
 +            if (top_scr->sel)
@@ -2994,7 +3236,7 @@ index 0000000..b5d2edb
 +    static int failed;
 +    static long off_since;
 +
-+    if (lit || playing() || power_input_present() || failed > 20)
++    if (lit || playing() || power_input_present() || net.on || failed > 20)
 +    {
 +        sleep_at = current_tick + (bt_out ? 300 : eris_locked ? 6 : 60) * HZ;  /* a touch wakes the screen only until then */
 +        return;
@@ -3119,6 +3361,8 @@ index 0000000..b5d2edb
 +        bool lit = !eris_locked && is_backlight_on(true);
 +
 +        bt_tick(lit);
++        net_tick();
++        s = top_scr;
 +
 +        if (eris_locked && is_backlight_on(true))
 +            backlight_off();            /* the charger was plugged in or out */
@@ -3352,10 +3596,10 @@ index 20b311e..7f4f6dd 100644
                     NULL, 3, ID2P(LANG_OFF), ID2P(LANG_PAUSE),
                     ID2P(LANG_HEADPHONE_UNPLUG_RESUME)),
 diff --git a/firmware/SOURCES b/firmware/SOURCES
-index b11e402..4b4cc57 100644
+index b11e402..a3aba96 100644
 --- a/firmware/SOURCES
 +++ b/firmware/SOURCES
-@@ -176,6 +176,17 @@ target/hosted/hiby/hibylinux_codec.c
+@@ -176,6 +176,18 @@ target/hosted/hiby/hibylinux_codec.c
  #endif
  #endif
  
@@ -3364,6 +3608,7 @@ index b11e402..4b4cc57 100644
 +target/hosted/hiby/eris/powermgmt-eris.c
 +target/hosted/hiby/eris/usb-eris.c
 +target/hosted/hiby/eris/bt-eris.c
++target/hosted/hiby/eris/net-eris.c
 +target/hosted/hiby/debug-hiby.c
 +#ifndef BOOTLOADER
 +target/hosted/hiby/eris/erislinux_codec.c
@@ -3373,7 +3618,7 @@ index b11e402..4b4cc57 100644
  #if defined(HIBY_R1) && !defined(SIMULATOR)
  target/hosted/hiby/usb-hiby-gadget.c
  target/hosted/hiby/r1/button-r1.c
-@@ -233,7 +244,7 @@ target/hosted/xduoo/xduoolinux_codec.c
+@@ -233,7 +245,7 @@ target/hosted/xduoo/xduoolinux_codec.c
  target/hosted/button-devinput.c
  #endif
  
@@ -3736,10 +3981,10 @@ index 1c5e2ab..2da227a 100644
          return button_bitmap | touch;
 diff --git a/firmware/target/hosted/hiby/eris/bt-eris.c b/firmware/target/hosted/hiby/eris/bt-eris.c
 new file mode 100644
-index 0000000..5c923e6
+index 0000000..a9c766d
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/bt-eris.c
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,137 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -3775,20 +4020,27 @@ index 0000000..5c923e6
 +static char was[6000];
 +static bool asked;              /* to be on: the program has not said anything yet */
 +
-+/* bt.sh switches the chip and the program on and off, behind our back: it takes a second or two */
-+void bt_power(bool on)
++/* NAME.sh on the card switches a chip and its program on and off, behind our back: it takes a second or two */
++void eris_script(const char *name, bool on)
 +{
-+    char *arg[] = { "sh", "-c", on ? "exec sh /sd/eris-player/bt.sh on >> /tmp/bt.log 2>&1 &" :
-+                                     "exec sh /sd/eris-player/bt.sh off >> /tmp/bt.log 2>&1 &", NULL };
++    char cmd[120], off[40];
++    char *arg[] = { "sh", "-c", cmd, NULL };
 +    char *env[] = { "PATH=/bin:/sbin:/usr/bin", NULL };
 +    pid_t pid;
 +
-+    asked = on;
-+    unlink(DIR "/off");
++    snprintf(cmd, sizeof(cmd), "exec sh /sd/eris-player/%s.sh %s >> /tmp/%s.log 2>&1 &", name, on ? "on" : "off", name);
++    snprintf(off, sizeof(off), "/tmp/%s/off", name);
++    unlink(off);
 +    int r = posix_spawn(&pid, "/bin/sh", NULL, NULL, arg, env);
 +    if (!r)
 +        waitpid(pid, NULL, 0);
-+    printf("Bluetooth %s: %d\n", on ? "on" : "off", r);
++    printf("%s %s: %d\n", name, on ? "on" : "off", r);
++}
++
++void bt_power(bool on)
++{
++    asked = on;
++    eris_script("bt", on);
 +    was[0] = 0;
 +}
 +
@@ -3872,10 +4124,10 @@ index 0000000..5c923e6
 +}
 diff --git a/firmware/target/hosted/hiby/eris/bt-eris.h b/firmware/target/hosted/hiby/eris/bt-eris.h
 new file mode 100644
-index 0000000..d70950d
+index 0000000..6e43828
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/bt-eris.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,21 @@
 +/* Bluetooth of the HTC Droid Eris: eris-bt does the work, this starts it, reads what it says and gives it orders. */
 +#ifndef BT_ERIS_H
 +#define BT_ERIS_H
@@ -3890,7 +4142,8 @@ index 0000000..d70950d
 +
 +extern struct bt_now { enum bt_state state; enum bt_music music; char note[100], music_addr[18]; int n; struct bt_dev dev[BT_DEVS]; } bt_now;
 +
-+void bt_power(bool on);         /* returns at once */
++void eris_script(const char *name, bool on);      /* returns at once */
++void bt_power(bool on);
 +bool bt_stopped(void);          /* the chip has no power */
 +bool bt_poll(void);             /* look what is new; true if something is */
 +void bt_order(const char *what, const char *addr);
@@ -4146,6 +4399,150 @@ index 0000000..c99cab5
 +    fflush(stdout);
 +    set_control("Audio Route", route);
 +}
+diff --git a/firmware/target/hosted/hiby/eris/net-eris.c b/firmware/target/hosted/hiby/eris/net-eris.c
+new file mode 100644
+index 0000000..199b2c1
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/net-eris.c
+@@ -0,0 +1,115 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include "config.h"
++#include "bt-eris.h"
++#include "net-eris.h"
++
++#define DIR "/tmp/net"
++
++struct net_now net_now;
++static char was[6000];
++static bool asked;
++
++void net_power(bool on)
++{
++    asked = on;
++    eris_script("net", on);
++    was[0] = 0;
++}
++
++bool net_poll(void)
++{
++    static const char * const state[] = { "off", "starting", "idle", "scanning", "joining", "on", "failed" };
++    static struct net_now b;
++    char buf[sizeof(was)] = "", *p, *next;
++    int fd = asked ? open(DIR "/state", O_RDONLY | O_CLOEXEC) : -1, n = 0;
++
++    if (fd >= 0)
++    {
++        n = read(fd, buf, sizeof(buf) - 1);
++        buf[n > 0 ? n : 0] = 0;
++        close(fd);
++    }
++    if (n <= 0)
++    {
++        enum net_state s = asked ? NET_STARTING : NET_OFF;
++        bool news = net_now.state != s;
++        memset(&net_now, 0, sizeof(net_now));
++        net_now.state = s;
++        was[0] = 0;
++        return news;
++    }
++    if (!strcmp(buf, was))
++        return false;
++    strcpy(was, buf);
++    memset(&b, 0, sizeof(b));
++    b.state = NET_STARTING;
++    for (p = buf; *p; p = next)
++    {
++        struct net_ap *a = &b.ap[b.n];
++        int saved, at = 0;
++
++        next = strchr(p, '\n');
++        if (!next)
++            break;
++        *next++ = 0;
++        if (!strncmp(p, "state ", 6))
++        {
++            for (int i = 0; i < 7; i++)
++                if (!strcmp(p + 6, state[i]))
++                    b.state = i;
++        }
++        else if (!strncmp(p, "addr ", 5))
++            snprintf(b.addr, sizeof(b.addr), "%s", p + 5);
++        else if (!strncmp(p, "ssid ", 5))
++            snprintf(b.name, sizeof(b.name), "%s", p + 5);
++        else if (!strncmp(p, "note ", 5))
++            snprintf(b.note, sizeof(b.note), "%s", p + 5);
++        else if (!strncmp(p, "files ", 6))
++            b.files = atoi(p + 6);
++        else if (sscanf(p, "busy %d %n", &b.percent, &at) == 1 && at)
++            snprintf(b.busy, sizeof(b.busy), "%s", p + at);
++        else if (b.n < NET_APS && sscanf(p, "net %64s %d %d %d %n", a->hex, &a->kind, &saved, &a->level, &at) >= 4 && at)
++        {
++            a->saved = saved;
++            snprintf(a->name, sizeof(a->name), "%s", p + at);
++            b.n++;
++        }
++    }
++    net_now = b;
++    return true;
++}
++
++void net_order(const char *what, const char *hex, const char *password)
++{
++    char s[220];
++    int fd = open(DIR "/ctl", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++    int n = snprintf(s, sizeof(s), "%s%s%s%s%s\n", what, hex ? " " : "", hex ? hex : "", password ? " " : "", password ? password : "");
++
++    if (fd < 0)
++        return;
++    if (write(fd, s, n) < 0) {}
++    close(fd);
++}
+diff --git a/firmware/target/hosted/hiby/eris/net-eris.h b/firmware/target/hosted/hiby/eris/net-eris.h
+new file mode 100644
+index 0000000..87833d3
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/net-eris.h
+@@ -0,0 +1,17 @@
++/* Wi-Fi of the HTC Droid Eris: eris-net joins networks and hosts the web page, this starts it, reads what it says and gives it orders. */
++#ifndef NET_ERIS_H
++#define NET_ERIS_H
++
++#include <stdbool.h>
++
++enum net_state { NET_OFF, NET_STARTING, NET_IDLE, NET_SCANNING, NET_JOINING, NET_ON, NET_FAILED };
++struct net_ap { char hex[65], name[33]; int kind, level; bool saved; };         /* kind: 0 open, 1 password, 2 not for us */
++#define NET_APS 40
++
++extern struct net_now { enum net_state state; char addr[40], name[33], note[100], busy[100]; int percent, files, n; struct net_ap ap[NET_APS]; } net_now;
++
++void net_power(bool on);
++bool net_poll(void);            /* true if something is new */
++void net_order(const char *what, const char *hex, const char *password);
++
++#endif
 diff --git a/firmware/target/hosted/hiby/eris/powermgmt-eris.c b/firmware/target/hosted/hiby/eris/powermgmt-eris.c
 new file mode 100644
 index 0000000..9022e04

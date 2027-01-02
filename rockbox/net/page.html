@@ -121,8 +121,8 @@ async function fill(path) {
 function show(now) {
   $('up').hidden = false;
   $('bar').value = total ? (sent + now) / total : 0;
-  $('more').textContent = (busy ? `${count} done, ${queue.length} to go` : `${count} added`) + (old ? `, ${old} were there already` : '') +
-    (skipped ? `, ${skipped} left out (no music)` : '') + (failed.length ? '\nNot sent: ' + failed.join(', ') : '');
+  $('more').textContent = (busy ? `${count} done, ${queue.length} to go` : `${count} added`) + (old ? `, ${old} already there` : '') +
+    (skipped ? `, ${skipped} skipped (not music)` : '') + (failed.length ? '\nNot sent: ' + failed.join(', ') : '');
 }
 const put = (path, file) => new Promise((ok, no) => {
   const x = new XMLHttpRequest();

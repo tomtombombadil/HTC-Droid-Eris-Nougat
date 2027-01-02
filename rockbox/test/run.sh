@@ -8,6 +8,7 @@ rm -rf $E; mkdir -p /dev/shm/eris; ln -sfn /dev/shm/eris $E
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
 rm -rf /tmp/bt /tmp/bt.log /tmp/bt.lock $E/bt.*; cp "$D/eris-player/eris-bt" "$W/eris-bt.real"; install -m 755 "$HERE/fake-bt.py" "$D/eris-player/eris-bt"
+rm -rf /tmp/net /tmp/net.log $E/net*; printf "exec python3 %s \$1\n" "$HERE/fake-net.py" > "$D/eris-player/net.sh"
 head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt $E/plug $E/slept $E/stall; mkfifo $E/event0
 python3 "$HERE/tones.py" make "$D/Music" || exit 1
 sudo ln -sfn "$D" /sd
@@ -104,6 +105,15 @@ touch $E/bt-gone; sleep 3; shot 42-speaker-gone 0; [ $(tail -c +$((card + 1)) $E
 sleep 7; grep -q "order connect 11:22" $E/bt.txt || no "it did not come back"; c=$(size bt.raw); key 231; sleep 3; [ $(size bt.raw) -gt $((c + 300000)) ] || no "no music after it came back"; key 231
 key 172; tap 100 242; tap 100 242; hold 100 182; shot 43-bluetooth-hold 1; tap 100 450; sleep 1; grep -q "order forget" $E/bt.txt || no "not forgotten"
 shot 44-forgotten 0; tap 100 56; shot 45-bluetooth-off-again 6; grep -q "order quit" $E/bt.txt && [ -e /tmp/bt/off ] || no "it did not switch off"
+# Wi-Fi: Music > Add Music > Over Wi-Fi; pick the network, type its password, a song comes in and is in the library afterwards
+air=1; no() { echo "Wi-Fi: $1"; air=0; }
+key 102; tap 100 75; tap 100 362; tap 100 56; shot 46-networks 4; tap 100 122; shot 47-password 2
+type() { for k in "$@"; do tap ${k%,*} ${k#*,}; done; }		# Pass-word1: the key on the lower left goes abc > ABC > signs > abc
+type 30,450 304,298 30,450 30,450 16,350 48,350 48,350 304,350 48,298 272,298 112,298 80,350 16,246; shot 48-typed 1; tap 270 450
+shot 49-address 3; grep -qx "join 486f6d65 Pass-word1" $E/net.txt || no "the password did not arrive as typed"; shot 50-song-arrives 3; shot 51-song-there 4
+key 158; sleep 5; tail -n 2 $E/net.txt | grep -q off || no "still on after leaving the page"
+grep -q "A song that came by air" $D/.rockbox/eris-library* || no "the song is not in the library"
+tap 100 56; shot 52-joined-again 5; key 172; sleep 3; [ "$(grep -c "^off" $E/net.txt)" = 2 ] || no "on and off twice"; cat $E/net.txt
 cat $E/bt.txt /tmp/bt.log $E/sound.txt; ls -l /tmp/bt /tmp/bt.lock; for t in /proc/$Q/task/*; do cat $t/wchan $t/stat; echo; done | cut -c1-90; cp $E/bt.txt "$OUT/bluetooth.txt"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
@@ -114,6 +124,7 @@ route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
 [ $hung = 1 ] || echo "the screen was never asked to hang"
 echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
+echo "Wi-Fi: $([ $air = 1 ] && echo good || echo BAD)"
 echo "Bluetooth: $([ $blue = 1 ] && echo good || echo BAD)"
 echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 45 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $air = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 52 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

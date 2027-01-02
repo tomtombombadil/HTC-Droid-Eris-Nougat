@@ -36,7 +36,7 @@ static int n_nets;
 static const char *dir, *sock_name, *iface;
 static int ask = -1, events = -1;       /* two connections to wpa_supplicant: questions, and what it tells by itself */
 static char note[100], ssid[65], joining[65], addr[40];
-static int connected, scanning, fresh = -1;     /* fresh: a network that has not worked yet */
+static int connected, scanning, clean = 1, fresh = -1;     /* fresh: a network that has not worked yet */
 static long join_until, dhcp_since, next_scan, started;
 static pid_t dhcp;
 
@@ -141,12 +141,14 @@ static struct net *find(const char *hex)
 	return NULL;
 }
 
-/* what is in the air, strongest first, with what we know already */
+/* what is in the air, with what we know already. Strongest first after an order to search; after that every network keeps its place: somebody may be
+ * about to tap it */
 static void look(void)
 {
 	static char b[8192];
 	char *l, *s, *f[5];
-	n_nets = 0;
+	if (clean) n_nets = 0;
+	for (int i = 0; i < n_nets; i++) { nets[i].saved = 0; nets[i].id = -1; nets[i].level = -100; }
 	snprintf(b, sizeof(b), "%s", wpa("SCAN_RESULTS"));
 	for (l = strtok_r(b, "\n", &s); l; l = strtok_r(NULL, "\n", &s)) {
 		int k = 0, kind;
@@ -167,8 +169,9 @@ static void look(void)
 		*n = (struct net){ .kind = kind, .level = atoi(f[2]), .id = -1 };
 		strcpy(n->hex, hex);
 	}
-	for (int i = 1; i < n_nets; i++)
+	for (int i = 1; clean && i < n_nets; i++)
 		for (int k = i; k && nets[k].level > nets[k - 1].level; k--) { struct net t = nets[k]; nets[k] = nets[k - 1]; nets[k - 1] = t; }
+	if (n_nets) clean = 0;
 	snprintf(b, sizeof(b), "%s", wpa("LIST_NETWORKS"));
 	for (l = strtok_r(b, "\n", &s); l; l = strtok_r(NULL, "\n", &s)) {
 		char hex[65], *t = strchr(l, '\t'), *e;
@@ -300,7 +303,7 @@ static int order(char *l)
 		return 0;
 	if (ask < 0)
 		return 1;
-	if (!strcmp(l, "scan")) { scan(); return 1; }
+	if (!strcmp(l, "scan")) { clean = 1; scan(); return 1; }
 	if (!hex)
 		return 1;
 	*hex++ = 0;
