@@ -47,7 +47,7 @@ On the Hero that clock is on `rftx`.
 |---|---|
 | SD card | card detect GPIO 38 |
 | Wi-Fi (TI WL1251) | enable GPIO 102, interrupt 29 |
-| Bluetooth | shutdown GPIO 101 |
+| Bluetooth (TI BRF6350, version 5.3.53) | UART1DM at 0xa0200000, shutdown GPIO 101, pins 43 to 46 |
 | USB PHY | reset GPIO 100 |
 | MicroP (lights, light sensor) | I2C 0x66, firmware 01 11, interrupt GPIO 21; green light pin 3, amber pin 5 |
 | Camera | Samsung S5K3E2FX. No driver in the new kernel |
