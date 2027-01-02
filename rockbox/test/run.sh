@@ -27,14 +27,14 @@ drag() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 54 $(($2 
 shot() { sleep "$2"; python3 "$HERE/fb2png.py" $E/fb.raw "$OUT/$1.png"; }
 # the songs by title: 1 (wav), Apple (flac), Middle (opus), Zebra (mp3), Über allem (ogg)
 shot 01-start 14
-# rows: 86 high on the first page, 56 in the Music menu, 48 elsewhere; the first one starts at 32
+# rows are 60 high, the first one starts at 32
 tap 100 75; shot 02-music 2; add=$(head -c 224000 $E/fb.raw | tail -c 172800 | md5sum)	# row 1: Music
 tap 100 228; shot 03-albums 3			# row 4: Albums
 tap 100 56; shot 04-album 3			# the first one
 key 158; key 139; ball 1; shot 05-back-twice 2	# Back, Menu, one line down
 key 102; tap 100 75; tap 100 60; shot 06-covers 4	# Home, Music, Covers
-key 172; tap 100 333; shot 07-settings 2
-tap 100 152; shot 08-equalizer 2
+key 172; tap 100 242; shot 07-settings 2
+tap 100 182; shot 08-equalizer 2
 tap 100 104; shot 09-more-bass 2; tap 100 56; key 158
 key 217; shot 10-songs 2			# Search key: all songs
 tap 100 56; shot 11-now-playing 4		# the others follow by themselves
@@ -44,22 +44,24 @@ touch $E/stall; sleep 3; hung=1; [ -e $E/stall ] && hung=0	# the screen hangs 0.
 key 158; shot 14-mini-player 2
 key 172; shot 15-home-playing 2
 page() { head -c 224000 $E/fb.raw | tail -c 172800 | md5sum; }	# the middle of the screen: no battery, no clock
-tap 100 75; tap 100 340; shot 16-add-music 2; key 172
+tap 100 75; tap 100 362; shot 16-add-music 2; key 172
 sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
 # playlists: hold a song, make a new one with the keyboard, add a whole album to it, take one song out
 edit=1; bad() { echo "$1"; edit=0; }; M=$D/Music; has() { [ "$(tr -d '\r' < "$M/Playlists/Hi.m3u8" 2>/dev/null | tr '\n' '|')" = "$1" ] || { bad "Hi.m3u8 is not $1:"; cat "$M/Playlists/Hi.m3u8"; }; }
-key 217; sleep 1; hold 100 152; shot 21-hold 1; tap 100 396; shot 22-add-to 2; tap 100 56; sleep 1	# Middle; Add to Playlist; New Playlist
+key 217; sleep 1; hold 100 182; shot 21-hold 1; tap 100 396; shot 22-add-to 2; tap 100 56; sleep 1	# Middle; Add to Playlist; New Playlist
 tap 176 350; tap 240 298; shot 23-keyboard 1; tap 270 454; shot 24-added 1; has "../Grün/5.opus|"			# H i Done
-key 172; tap 100 75; tap 100 228; hold 100 56; tap 100 396; sleep 1; shot 25-lists 0; tap 100 152; sleep 1; has "../Grün/5.opus|../First Light/2.mp3|../First Light/3.flac|"
+key 172; tap 100 75; tap 100 228; hold 100 56; tap 100 396; sleep 1; shot 25-lists 0; tap 100 182; sleep 1; has "../Grün/5.opus|../First Light/2.mp3|../First Light/3.flac|"
 key 172; tap 100 75; tap 100 116; shot 26-playlists 1; tap 100 56; shot 27-evening 1; key 158; tap 100 104; sleep 1
 hold 100 104; shot 28-hold-in-list 1; tap 100 396; shot 29-taken-out 1; has "../Grün/5.opus|../First Light/3.flac|"
+key 172; tap 100 75; tap 100 302; sleep 1; lists=$(cat "$M/Playlists/Hi.m3u8" | md5sum); echo 1800 > $E/stall; ball 1; sleep 0.2; hold 100 182; sleep 2; tap 100 396; sleep 1; tap 100 182; sleep 1	# held while the screen hangs: Hi has another song now
+[ "$(cat "$M/Playlists/Hi.m3u8" | md5sum)" = "$lists" ] && bad "a hold was taken for a tap"
 # dark, and removing: the question first, then only what was chosen goes
-key 172; tap 100 333; tap 100 248; shot 30-settings-dark 1; key 172; shot 31-home-dark 1; tap 100 75; shot 32-music-dark 1; tap 100 396; shot 33-remove-dark 1
-tap 100 200; sleep 1; shot 34-remove-songs 0; tap 300 56; shot 35-question 1; tap 80 426; sleep 1; [ -e "$M/Loose/1.wav" ] || bad "Cancel removed it"
+key 172; tap 100 242; tap 100 302; shot 30-settings-dark 1; key 172; shot 31-home-dark 1; tap 100 75; shot 32-music-dark 1; tap 100 410; shot 33-remove-dark 1
+tap 100 242; sleep 1; shot 34-remove-songs 0; tap 300 56; shot 35-question 1; tap 80 426; sleep 1; [ -e "$M/Loose/1.wav" ] || bad "Cancel removed it"
 tap 300 56; sleep 1; tap 240 426; shot 36-removed 2; [ -e "$M/Loose" ] && bad "1.wav or its folder is still there"
-key 158; tap 100 152; sleep 1; tap 300 104; sleep 1; tap 240 426; sleep 2; shot 37-album-removed 0; [ -e "$M/Grün/4.ogg" ] && bad "the album is still there"
+key 158; tap 100 182; sleep 1; tap 300 104; sleep 1; tap 240 426; sleep 2; shot 37-album-removed 0; [ -e "$M/Grün/4.ogg" ] && bad "the album is still there"
 for f in "First Light/2.mp3" "First Light/3.flac" Evening.m3u Playlists/Hi.m3u8 "Grün/cover.jpg"; do [ -e "$M/$f" ] || bad "$f is gone, too"; done
-key 172; tap 100 333; tap 100 248; sleep 1; key 172
+key 172; tap 100 242; tap 100 302; sleep 1; key 172
 touch $E/plug; sleep 2; rm $E/plug; sleep 2	# headphones in and out again
 # the lock: a tap on the power key, and then only another one helps; dark by itself: a touch lights the screen and does nothing else
 lock=1; lit() { [ $(head -c 307200 $E/fb.raw | tr -d '\0' | wc -c) -gt 1000 ]; }

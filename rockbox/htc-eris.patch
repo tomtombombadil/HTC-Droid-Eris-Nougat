@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..ff6a631
+index 0000000..073bd77
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2009 @@
+@@ -0,0 +1,2010 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -964,9 +964,7 @@ index 0000000..ff6a631
 +#include "eris_ui.h"
 +
 +#define BAR     32      /* title bar */
-+#define ROW     48      /* a list row: a finger wide */
-+#define MENU    56      /* a row of the Music menu */
-+#define HOME    86      /* a row of the first page */
++#define ROW     60      /* a row, the same on every page */
 +#define MINI    52      /* what is playing, at the bottom of lists */
 +#define RGB(c)  LCD_RGBPACK(((c) >> 16) & 255, ((c) >> 8) & 255, (c) & 255)
 +
@@ -993,7 +991,7 @@ index 0000000..ff6a631
 +
 +static struct scr st[10];
 +static int depth;
-+static int f_small, f_row, f_big, f_huge;       /* 14 regular, 18 bold, 22 bold, 30 bold */
++static int f_small, f_row, f_big, f_menu;       /* 14 regular, 18 bold, 22 bold, 24 bold */
 +static bool dirty = true;
 +static long volume_until;                       /* Now Playing shows the volume instead of the time until then */
 +static char letter_shown;
@@ -1884,32 +1882,27 @@ index 0000000..ff6a631
 +    dirty = true;
 +}
 +
-+static int row_h(const struct scr *s)
-+{
-+    return s->id == S_HOME ? HOME : s->id == S_MUSIC || s->id == S_REMOVE ? MENU : ROW;
-+}
-+
 +static int list_height(const struct scr *s)
 +{
-+    return s->id == S_HOME ? 4 * HOME : LCD_HEIGHT - BAR - (now.path[0] ? MINI : 0);
++    return s->id == S_HOME ? 4 * ROW : LCD_HEIGHT - BAR - (now.path[0] ? MINI : 0);
 +}
 +
 +static void clamp_top(struct scr *s)
 +{
-+    int max = count(s) * row_h(s) - list_height(s);
++    int max = count(s) * ROW - list_height(s);
 +    s->top = MAX(0, MIN(s->top, max));
 +}
 +
 +static void select_row(int i)
 +{
 +    struct scr *s = top_scr;
-+    int n = count(s), h = list_height(s), rh = row_h(s);
++    int n = count(s), h = list_height(s);
 +
 +    s->sel = MAX(0, MIN(i, n - 1));
-+    if (s->sel * rh < s->top)
-+        s->top = s->sel * rh;
-+    if ((s->sel + 1) * rh > s->top + h)
-+        s->top = (s->sel + 1) * rh - h;
++    if (s->sel * ROW < s->top)
++        s->top = s->sel * ROW;
++    if ((s->sel + 1) * ROW > s->top + h)
++        s->top = (s->sel + 1) * ROW - h;
 +    clamp_top(s);
 +    dirty = true;
 +}
@@ -1995,9 +1988,9 @@ index 0000000..ff6a631
 +    int y = LCD_HEIGHT - MINI;
 +    shade(0, y, LCD_WIDTH, MINI, L.bar1, L.bar2);
 +    rect(0, y, LCD_WIDTH, 1, L.edge);
-+    cover(now.album_id, 8, y + 9, LIB_THUMB);
-+    text(f_row, 52, y + 6, LCD_WIDTH - 52 - 60, 0, INK, now.title);
-+    text(f_small, 52, y + 28, LCD_WIDTH - 52 - 60, 0, GREY, now.artist);
++    cover(now.album_id, 4, y + 3, LIB_THUMB);
++    text(f_row, 60, y + 6, LCD_WIDTH - 60 - 60, 0, INK, now.title);
++    text(f_small, 60, y + 28, LCD_WIDTH - 60 - 60, 0, GREY, now.artist);
 +    play_icon(LCD_WIDTH - 29, y + MINI / 2, 22, playing(), INK);
 +}
 +
@@ -2022,62 +2015,63 @@ index 0000000..ff6a631
 +}
 +
 +/* the lower end of the first page */
++#define HOME_X  158     /* right of the cover */
++
 +static void draw_home_end(void)
 +{
-+    int y = BAR + 4 * HOME, h = LCD_HEIGHT - y, x = 14;
++    int y = BAR + 4 * ROW, h = LCD_HEIGHT - y;
 +
 +    shade(0, y, LCD_WIDTH, h, L.bar1, L.bar2);
 +    rect(0, y, LCD_WIDTH, 1, L.edge);
 +    if (!now.path[0])
 +    {
-+        text(f_row, 12, y + 27, LCD_WIDTH - 24, 1, INK, lib_songs() ? "Nothing playing" : "No music yet");
-+        text(f_small, 12, y + 54, LCD_WIDTH - 24, 1, GREY, lib_songs() ? "Pick a song, or Shuffle Songs" : "Music > Add Music shows how");
++        text(f_row, 12, y + h / 2 - 26, LCD_WIDTH - 24, 1, INK, lib_songs() ? "Nothing playing" : "No music yet");
++        text(f_small, 12, y + h / 2 + 2, LCD_WIDTH - 24, 1, GREY, lib_songs() ? "Pick a song, or Shuffle Songs" : "Music > Add Music shows how");
 +        return;
 +    }
-+    cover(now.album_id, x, y + (h - 76) / 2, 76);
-+    x += 76 + 12;
-+    text(f_row, x, y + 27, LCD_WIDTH - x - 62, 0, INK, now.title);
-+    text(f_small, x, y + 53, LCD_WIDTH - x - 62, 0, GREY, now.artist);
-+    play_icon(LCD_WIDTH - 31, y + h / 2, 28, playing(), INK);
++    cover(now.album_id, 14, y + (h - 132) / 2, 132);
++    text(f_row, HOME_X, y + 42, LCD_WIDTH - HOME_X - 10, 0, INK, now.title);
++    text(f_small, HOME_X, y + 68, LCD_WIDTH - HOME_X - 10, 0, GREY, now.artist);
++    play_icon(HOME_X + 20, y + 138, 34, playing(), INK);
 +}
 +
 +static void draw_list(struct scr *s)
 +{
-+    int n = count(s), h = list_height(s), rh = row_h(s), f = s->id == S_HOME ? f_huge : rh == MENU ? f_big : f_row;
++    int n = count(s), h = list_height(s);
 +    int right = LCD_WIDTH - (has_strip(s) ? 24 : 0);
 +
 +    clamp_top(s);
 +    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, PAPER);
-+    for (int i = s->top / rh; i < n && i * rh < s->top + h; i++)
++    for (int i = s->top / ROW; i < n && i * ROW < s->top + h; i++)
 +    {
 +        struct row r;
-+        int y = BAR + i * rh - s->top, x = s->id == S_HOME ? 20 : rh == MENU ? 16 : 12;
++        int y = BAR + i * ROW - s->top, x = 14;
 +        bool on = i == s->sel;
 +        get_row(s, i, &r);
 +        if (on)
-+            shade(0, y, right, rh - 1, BLUE1, BLUE2);
-+        rect(0, y + rh - 1, right, 1, L.line);
++            shade(0, y, right, ROW - 1, BLUE1, BLUE2);
++        rect(0, y + ROW - 1, right, 1, L.line);
 +        if (r.album != -2)
 +        {
-+            cover(r.album, x, y + (rh - 1 - LIB_THUMB) / 2, LIB_THUMB);
++            cover(r.album, x, y + (ROW - 1 - LIB_THUMB) / 2, LIB_THUMB);
 +            x += LIB_THUMB + 10;
 +        }
 +        bool bin = s->rm && s->id != S_REMOVE;
 +        int vw = bin ? 26 : *r.value == '>' ? 12 : width(f_small, r.value);
 +        int max = right - x - 12 - vw - (vw ? 8 : 0);
-+        text(r.sub ? f_row : f, x, r.sub ? y + 5 : y + (rh - 1 - font_get(r.sub ? f_row : f)->height) / 2, max, 0, on ? WHITE : INK, r.label);
++        text(f_menu, x, r.sub ? y + 5 : y + (ROW - 1 - font_get(f_menu)->height) / 2, max, 0, on ? WHITE : INK, r.label);
 +        if (r.sub)
-+            text(f_small, x, y + 26, max, 0, on ? WHITE : GREY, r.sub);
++            text(f_small, x, y + 35, max, 0, on ? WHITE : GREY, r.sub);
 +        if (bin)
 +        {
 +            if (on)
-+                rect(right - 38, y + 8, 30, rh - 17, WHITE);
-+            trash_icon(right - 31, y + (rh - 21) / 2, RED, on ? WHITE : PAPER);
++                rect(right - 38, y + 8, 30, ROW - 17, WHITE);
++            trash_icon(right - 31, y + (ROW - 21) / 2, RED, on ? WHITE : PAPER);
 +        }
 +        else if (*r.value == '>')
-+            arrow(right - (s->id == S_HOME ? 26 : 20), y + rh / 2 - 1, s->id == S_HOME ? 8 : 6, on ? WHITE : GREY);
++            arrow(right - 23, y + ROW / 2 - 1, 7, on ? WHITE : GREY);
 +        else
-+            text(f_small, right - 12 - vw, y + (rh - font_get(f_small)->height) / 2, vw + 2, 0, on ? WHITE : GREY, r.value);
++            text(f_small, right - 12 - vw, y + (ROW - font_get(f_small)->height) / 2, vw + 2, 0, on ? WHITE : GREY, r.value);
 +    }
 +    if (!n)
 +    {
@@ -2257,25 +2251,25 @@ index 0000000..ff6a631
 +
 +static void draw_sheet(const struct scr *s)
 +{
-+    int y = panel(HEAD + options() * MENU);
++    int y = panel(HEAD + options() * ROW);
 +
 +    text(f_row, 16, y + (HEAD - font_get(f_row)->height) / 2, LCD_WIDTH - 32, 1, GREY, act_name());
 +    for (int i = 0; i < options(); i++)
 +    {
 +        bool red = option(i)[0] == 'D' || !strcmp(option(i), "Remove");
-+        int ry = y + HEAD + i * MENU;
++        int ry = y + HEAD + i * ROW;
 +        rect(0, ry, LCD_WIDTH, 1, L.line);
 +        if (s->sel == i + 1)
-+            shade(0, ry, LCD_WIDTH, MENU, BLUE1, BLUE2);
++            shade(0, ry, LCD_WIDTH, ROW, BLUE1, BLUE2);
 +        if (red)
-+            trash_icon(20, ry + (MENU - 20) / 2, RED, PAPER);
++            trash_icon(20, ry + (ROW - 20) / 2, RED, PAPER);
 +        else
 +        {
-+            rect(20, ry + MENU / 2 - 1, 16, 3, INK);
++            rect(20, ry + ROW / 2 - 1, 16, 3, INK);
 +            if (act.kind != K_ENTRY || !i)
-+                rect(27, ry + MENU / 2 - 8, 3, 16, INK);
++                rect(27, ry + ROW / 2 - 8, 3, 16, INK);
 +        }
-+        text(f_big, 52, ry + (MENU - font_get(f_big)->height) / 2, LCD_WIDTH - 64, 0, s->sel == i + 1 ? WHITE : red ? RED : INK, option(i));
++        text(f_menu, 52, ry + (ROW - font_get(f_menu)->height) / 2, LCD_WIDTH - 64, 0, s->sel == i + 1 ? WHITE : red ? RED : INK, option(i));
 +    }
 +}
 +
@@ -2478,9 +2472,9 @@ index 0000000..ff6a631
 +
 +    if (s->id == S_SHEET)
 +    {
-+        int i = y - (LCD_HEIGHT - options() * MENU);
++        int i = y - (LCD_HEIGHT - options() * ROW);
 +        if (i >= 0)
-+            choose(i / MENU);
++            choose(i / ROW);
 +        else if (i < -HEAD)
 +            go_back();
 +        return;
@@ -2509,13 +2503,13 @@ index 0000000..ff6a631
 +        int h = list_height(s);
 +        if (y >= BAR + h)
 +        {
-+            if (now.path[0] && x > LCD_WIDTH - 62)
++            if (now.path[0] && (s->id == S_HOME ? x > HOME_X - 10 && y > BAR + 4 * ROW + 100 : x > LCD_WIDTH - 62))
 +                toggle();
 +            else if (now.path[0] || s->id == S_HOME)
 +                push(S_NOW, 0);
 +            return;
 +        }
-+        int i = (y - BAR + s->top) / row_h(s);
++        int i = (y - BAR + s->top) / ROW;
 +        if (i < count(s))
 +        {
 +            s->sel = i;
@@ -2572,7 +2566,7 @@ index 0000000..ff6a631
 +    else
 +    {
 +        if (is_list(s->id) && y >= BAR && y < BAR + list_height(s))
-+            i = (y - BAR + s->top) / row_h(s);
++            i = (y - BAR + s->top) / ROW;
 +        else if (s->id == S_COVERS && x >= 60 && x <= 260)
 +            i = s->sel;
 +        if (!act_on(s, i))
@@ -2582,6 +2576,8 @@ index 0000000..ff6a631
 +    push(S_SHEET, 0);
 +    return true;
 +}
++
++extern volatile long eris_touch_down, eris_touch_up;     /* button-devinput.c */
 +
 +static struct { bool down, drag, strip, used; int x0, y0, y, top0, sel0; long last, since; int speed; } fin;
 +
@@ -2605,7 +2601,11 @@ index 0000000..ff6a631
 +            dirty = true;
 +        }
 +        else if (!fin.drag)
-+            tap(fin.x0, fin.y0);
++        {
++            /* held while the player was busy: still not a tap */
++            if (eris_touch_up - eris_touch_down <= HZ / 2 || !long_press(fin.x0, fin.y0))
++                tap(fin.x0, fin.y0);
++        }
 +        else if (TIME_AFTER(current_tick, fin.last + HZ / 10))
 +            fin.speed = 0;          /* stood still before it was lifted */
 +        return;
@@ -2619,7 +2619,8 @@ index 0000000..ff6a631
 +        fin.y0 = fin.y = y;
 +        fin.top0 = s->top;
 +        fin.sel0 = s->sel;
-+        fin.last = fin.since = current_tick;
++        fin.last = current_tick;
++        fin.since = eris_touch_down;
 +        fin.speed = 0;
 +        if (fin.strip)
 +            jump_letter(y);
@@ -2804,9 +2805,9 @@ index 0000000..ff6a631
 +    f_small = font_load(FONT_DIR "/eris-small.fnt");
 +    f_row = font_load(FONT_DIR "/eris-row.fnt");
 +    f_big = font_load(FONT_DIR "/eris-big.fnt");
-+    f_huge = font_load(FONT_DIR "/eris-huge.fnt");
-+    if (f_huge < 0)
-+        f_huge = f_big;
++    f_menu = font_load(FONT_DIR "/eris-menu.fnt");
++    if (f_menu < 0)
++        f_menu = f_big;
 +    int own = open(OWN_SETTINGS, O_RDONLY);
 +    char line[32];
 +    if (own >= 0)
@@ -2937,7 +2938,7 @@ index 0000000..ff6a631
 +}
 diff --git a/apps/eris_ui.h b/apps/eris_ui.h
 new file mode 100644
-index 0000000..da18666
+index 0000000..df0142b
 --- /dev/null
 +++ b/apps/eris_ui.h
 @@ -0,0 +1,52 @@
@@ -2949,7 +2950,7 @@ index 0000000..da18666
 +#include "lcd.h"
 +
 +#define LIB_COVER 236   /* covers are kept as squares of this size */
-+#define LIB_THUMB 34    /* and this size for list rows */
++#define LIB_THUMB 46    /* and this size for list rows */
 +
 +struct lib_song { const char *path, *title, *artist, *album_name; int album, track; };
 +struct lib_album { const char *name, *artist; int first, n; fb_data *thumb; bool tried; };
@@ -3251,7 +3252,7 @@ index a1b4194..9ddd49b 100644
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
-index 1c5e2ab..24e4c02 100644
+index 1c5e2ab..2da227a 100644
 --- a/firmware/target/hosted/button-devinput.c
 +++ b/firmware/target/hosted/button-devinput.c
 @@ -50,7 +50,19 @@
@@ -3338,7 +3339,16 @@ index 1c5e2ab..24e4c02 100644
  
      if (i == num_devices - 1)
          num_devices = i;
-@@ -186,6 +243,12 @@ int button_read_device(BDATA)
+@@ -182,10 +239,21 @@ static void handle_touchscreen_event(__u16 code, __s32 value)
+ #else
+ #define BDATA void
+ #endif
++#ifdef HTC_ERIS
++/* when the glass was touched last and when it was let go: the player may be busy for a second and see both at once */
++volatile long eris_touch_down, eris_touch_up;
++#endif
++
+ int button_read_device(BDATA)
  {
      static int button_bitmap = 0;
      struct input_event event;
@@ -3351,7 +3361,7 @@ index 1c5e2ab..24e4c02 100644
  
  #if defined(HAVE_BUTTON_DATA) && !defined(HAVE_TOUCHSCREEN)
      (void)data;
-@@ -204,6 +267,10 @@ int button_read_device(BDATA)
+@@ -204,6 +272,10 @@ int button_read_device(BDATA)
      }
  #endif
  
@@ -3362,7 +3372,7 @@ index 1c5e2ab..24e4c02 100644
      /* check if there are any events pending and process them */
      while(poll(poll_fds, num_devices, 0)) {
          for(int i = 0; i < num_devices; i++) {
-@@ -215,6 +282,19 @@ int button_read_device(BDATA)
+@@ -215,6 +287,19 @@ int button_read_device(BDATA)
                      case EV_KEY: {
                          /* map linux event code to rockbox button bitmap */
                          int bmap = button_map(event.code);
@@ -3382,7 +3392,7 @@ index 1c5e2ab..24e4c02 100644
  
                          /* event.value == 0x10000 means press
                           * event.value == 0 means release
-@@ -263,6 +343,12 @@ int button_read_device(BDATA)
+@@ -263,6 +348,12 @@ int button_read_device(BDATA)
                          }
                          break;
                      }
@@ -3395,7 +3405,7 @@ index 1c5e2ab..24e4c02 100644
  #ifdef HAVE_TOUCHSCREEN
                      case EV_ABS: {
                          if (ts_enabled) {
-@@ -315,9 +401,40 @@ int button_read_device(BDATA)
+@@ -315,9 +406,49 @@ int button_read_device(BDATA)
      }
  #endif /* HAVE_SCROLLWHEEL */
  
@@ -3413,6 +3423,15 @@ index 1c5e2ab..24e4c02 100644
 +
  #ifdef HAVE_TOUCHSCREEN
 +#ifdef HTC_ERIS
++    static bool was_down;
++    if (was_down != (_last_touch_state == TOUCHSCREEN_STATE_DOWN))
++    {
++        was_down = !was_down;
++        if (was_down)
++            eris_touch_down = current_tick;
++        else
++            eris_touch_up = current_tick;
++    }
 +    int touch = touchscreen_to_pixels(_last_x * LCD_WIDTH / (touch_max_x + 1),
 +                                      _last_y * LCD_HEIGHT / (touch_max_y + 1), data);
 +#else

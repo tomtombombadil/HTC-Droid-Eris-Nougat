@@ -81,7 +81,9 @@ int my_ioctl(int fd, unsigned long req, ...)
 			sigset_t a, old;
 
 			sigfillset(&a); pthread_sigmask(SIG_BLOCK, &a, &old);
-			usleep(600000); unlink(DIR "stall");
+			int ms = 0; FILE *f = fopen(DIR "stall", "r");	/* the file may say how long */
+			if (f) { if (fscanf(f, "%d", &ms) != 1) ms = 600; fclose(f); }
+			usleep(ms * 1000); unlink(DIR "stall");
 			pthread_sigmask(SIG_SETMASK, &old, NULL);
 		}
 		return 0;
