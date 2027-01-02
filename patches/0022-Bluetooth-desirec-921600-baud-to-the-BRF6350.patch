@@ -1,0 +1,51 @@
+From 0add4d1909897aa1ed79dc2cc8daba3eec44087c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 20:43:40 -0500
+Subject: [PATCH] Bluetooth: desirec: 921600 baud to the BRF6350
+
+115200 is enough to search and to pair, not for music. hci_uart.ti_speed=N tries another rate at the next bind.
+---
+ arch/arm/boot/dts/qcom/msm7600-desirec.dts | 2 +-
+ drivers/bluetooth/hci_ll.c                 | 6 ++++++
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/boot/dts/qcom/msm7600-desirec.dts b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+index 59f4982..8752000 100644
+--- a/arch/arm/boot/dts/qcom/msm7600-desirec.dts
++++ b/arch/arm/boot/dts/qcom/msm7600-desirec.dts
+@@ -275,7 +275,7 @@
+ 			bluetooth {
+ 				compatible = "ti,cc2560";
+ 				enable-gpios = <&gpio 101 GPIO_ACTIVE_HIGH>;
+-				max-speed = <115200>;
++				max-speed = <921600>;	/* SBC at its best needs 330 kbit/s */
+ 			};
+ 		};
+ 
+diff --git a/drivers/bluetooth/hci_ll.c b/drivers/bluetooth/hci_ll.c
+index c6d681c..2300634 100644
+--- a/drivers/bluetooth/hci_ll.c
++++ b/drivers/bluetooth/hci_ll.c
+@@ -693,6 +693,10 @@ static bool ti_off;
+ module_param(ti_off, bool, 0644);
+ MODULE_PARM_DESC(ti_off, "leave the TI chip alone until this is 0 and the device is bound by hand");
+ 
++static uint ti_speed;
++module_param(ti_speed, uint, 0644);
++MODULE_PARM_DESC(ti_speed, "baud rate after the init script, 0 = as in the device tree");
++
+ static int hci_ti_probe(struct serdev_device *serdev)
+ {
+ 	struct hci_uart *hu;
+@@ -722,6 +726,8 @@ static int hci_ti_probe(struct serdev_device *serdev)
+ 		return PTR_ERR(lldev->ext_clk);
+ 
+ 	of_property_read_u32(serdev->dev.of_node, "max-speed", &max_speed);
++	if (ti_speed)
++		max_speed = ti_speed;
+ 	hci_uart_set_speeds(hu, 115200, max_speed);
+ 
+ 	if (of_device_is_compatible(serdev->dev.of_node, "ti,wl1831-st") ||
+-- 
+2.56.1.windows.2
+
