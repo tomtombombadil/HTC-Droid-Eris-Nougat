@@ -1,16 +1,16 @@
-From 5433642d0c8bc98c979e68134e008712a6a95b30 Mon Sep 17 00:00:00 2001
+From e4f104589593d6a87f4655c979bcdff0cee96ba7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 22:26:52 -0500
 Subject: [PATCH] desirec: Wi-Fi in the player kernel, without ext4
 
-The WL1251 driver is built in. It has no power until the interface is switched on, and reads its firmware from the SD card then. ext4 makes room
-for it in the boot partition: the player uses nothing but the FAT file system of the card.
+The WL1251 driver is built in. It has no power until the interface is switched on, and reads its firmware from the SD card then. ext4 and other
+parts that the player does not use make room for it in the boot partition.
 ---
- arch/arm/configs/desirec_test_defconfig | 12 +++++++++++-
- 1 file changed, 11 insertions(+), 1 deletion(-)
+ arch/arm/configs/desirec_test_defconfig | 24 ++++++++++++++++++++----
+ 1 file changed, 20 insertions(+), 4 deletions(-)
 
 diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
-index e0d0647..a6faa71 100644
+index e0d0647..7e3353e 100644
 --- a/arch/arm/configs/desirec_test_defconfig
 +++ b/arch/arm/configs/desirec_test_defconfig
 @@ -91,7 +91,6 @@ CONFIG_DMADEVICES=y
@@ -21,7 +21,19 @@ index e0d0647..a6faa71 100644
  # CONFIG_DNOTIFY is not set
  CONFIG_VFAT_FS=y
  CONFIG_FAT_DEFAULT_UTF8=y
-@@ -153,3 +152,14 @@ CONFIG_BT=y
+@@ -132,11 +131,8 @@ CONFIG_FONT_6x10=y
+ CONFIG_DRM=y
+ CONFIG_DRM_FBDEV_EMULATION=y
+ CONFIG_DRM_HERO_MDDI=y
+-CONFIG_LOGO=y
+ CONFIG_USB_G_ACM_MS=y
+ CONFIG_DEBUG_FS=y
+-CONFIG_IKCONFIG=y
+-CONFIG_IKCONFIG_PROC=y
+ CONFIG_IIO=y
+ CONFIG_LEDS_HERO_MICROP=y
+ CONFIG_FB=y
+@@ -153,3 +149,23 @@ CONFIG_BT=y
  CONFIG_BT_HCIUART=y
  CONFIG_BT_HCIUART_LL=y
  CONFIG_DEVMEM=y
@@ -36,6 +48,15 @@ index e0d0647..a6faa71 100644
 +CONFIG_WLAN_VENDOR_TI=y
 +CONFIG_WL1251=y
 +CONFIG_WL1251_SDIO=y
++# CONFIG_RD_GZIP is not set
++# CONFIG_RD_BZIP2 is not set
++# CONFIG_RD_LZ4 is not set
++# CONFIG_SWAP is not set
++# CONFIG_COREDUMP is not set
++# CONFIG_SECCOMP is not set
++# CONFIG_INET_DIAG is not set
++# CONFIG_KEYBOARD_ATKBD is not set
++# CONFIG_SERIO is not set
 -- 
 2.56.1.windows.2
 

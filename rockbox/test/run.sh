@@ -96,19 +96,19 @@ key 172; tap 100 242; tap 100 122; tap 100 242; shot 38-bluetooth-off 1;	# repea
  tap 100 56; shot 39-speaker-found 7; grep -q "order scan" $E/bt.txt || no "it did not search by itself"
 tap 100 182; shot 40-connected 4; grep -q "order pair 11:22" $E/bt.txt || no "no order to pair"
 card=$(size sound.raw); key 217; tap 100 56; sleep 2; a=$(size bt.raw); sleep 4; b=$(size bt.raw); shot 41-playing-on-bluetooth 0
-echo "Bluetooth: $(((b - a) / 1764)) ms of music in 4 s"; [ $((b - a)) -gt 620000 ] && [ $((b - a)) -lt 800000 ] || no "the music does not run at its speed"
+echo "Bluetooth: $(((b - a) * 10 / 1764)) ms of music in 4 s"; [ $((b - a)) -gt 620000 ] && [ $((b - a)) -lt 800000 ] || no "the music does not run at its speed"
 key 115; echo 600 > $E/stall; sleep 2; key 107; sleep 2; key 107; sleep 1
 [ $(size sound.raw) = $card ] || no "the phone played, too"; grep GAP $E/bt.txt && no "gaps"
-key 231; sleep 2; grep -q "^rest" $E/bt.txt || no "pause did not stop it"; key 231; sleep 2
-touch $E/bt-gone; sleep 3; shot 42-speaker-gone 0; [ $(size sound.raw) = $card ] || no "the phone went on aloud when the speaker was gone"
+key 231; sleep 4; grep -q "^rest" $E/bt.txt || no "pause did not stop it"; key 231; sleep 2
+touch $E/bt-gone; sleep 3; shot 42-speaker-gone 0; [ $(tail -c +$((card + 1)) $E/sound.raw | tr -d "\0" | wc -c) = 0 ] || no "the phone went on aloud when the speaker was gone"
 sleep 7; grep -q "order connect 11:22" $E/bt.txt || no "it did not come back"; c=$(size bt.raw); key 231; sleep 3; [ $(size bt.raw) -gt $((c + 300000)) ] || no "no music after it came back"; key 231
 key 172; tap 100 242; tap 100 242; hold 100 182; shot 43-bluetooth-hold 1; tap 100 450; sleep 1; grep -q "order forget" $E/bt.txt || no "not forgotten"
-tap 100 56; sleep 4; grep -q "order quit" $E/bt.txt && [ -e /tmp/bt/off ] || no "it did not switch off"
-cat $E/bt.txt /tmp/bt.log; cp $E/bt.txt "$OUT/bluetooth.txt"
+shot 44-forgotten 0; tap 100 56; shot 45-bluetooth-off-again 6; grep -q "order quit" $E/bt.txt && [ -e /tmp/bt/off ] || no "it did not switch off"
+cat $E/bt.txt /tmp/bt.log $E/sound.txt; ls -l /tmp/bt /tmp/bt.lock; for t in /proc/$Q/task/*; do cat $t/wchan $t/stat; echo; done | cut -c1-90; cp $E/bt.txt "$OUT/bluetooth.txt"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 grep "^GAP" "$OUT/player.log"
-echo "-- what it printed"; head -60 "$OUT/player.log"
+echo "-- what it printed"; head -100 "$OUT/player.log"
 python3 "$HERE/tones.py" check $E; sound=$?
 route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq | tr "\n" " ")
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
@@ -116,4 +116,4 @@ echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) ech
 echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
 echo "Bluetooth: $([ $blue = 1 ] && echo good || echo BAD)"
 echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 43 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 45 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

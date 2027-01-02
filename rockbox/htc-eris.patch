@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..6e890fd
+index 0000000..b5d2edb
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2287 @@
+@@ -0,0 +1,2288 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -3094,6 +3094,7 @@ index 0000000..6e890fd
 +    if (eq_current())
 +        eq_set(eq_current());                   /* settings saved before eq_room existed */
 +    audio_enable_speaker(global_settings.speaker_mode);
++    setvbuf(stdout, NULL, _IOLBF, 0);   /* the log shall be complete after a crash, too */
 +    lib_start();
 +    st[0] = (struct scr){ S_HOME, 0, 0, 0 };
 +    eris_splash_end(false);
@@ -3735,10 +3736,10 @@ index 1c5e2ab..2da227a 100644
          return button_bitmap | touch;
 diff --git a/firmware/target/hosted/hiby/eris/bt-eris.c b/firmware/target/hosted/hiby/eris/bt-eris.c
 new file mode 100644
-index 0000000..baaefe1
+index 0000000..5c923e6
 --- /dev/null
 +++ b/firmware/target/hosted/hiby/eris/bt-eris.c
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,130 @@
 +/***************************************************************************
 + *             __________               __   ___.
 + *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
@@ -3784,8 +3785,10 @@ index 0000000..baaefe1
 +
 +    asked = on;
 +    unlink(DIR "/off");
-+    if (!posix_spawn(&pid, "/bin/sh", NULL, NULL, arg, env))
++    int r = posix_spawn(&pid, "/bin/sh", NULL, NULL, arg, env);
++    if (!r)
 +        waitpid(pid, NULL, 0);
++    printf("Bluetooth %s: %d\n", on ? "on" : "off", r);
 +    was[0] = 0;
 +}
 +
