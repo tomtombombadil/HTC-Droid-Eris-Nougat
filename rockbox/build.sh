@@ -38,6 +38,9 @@ inter() { f=$(dpkg -L fonts-inter | grep -E "/Inter-$1\.(otf|ttf)$" | head -n 1)
 inter Regular 14 eris-small; inter SemiBold 18 eris-row; inter Bold 22 eris-big; inter SemiBold 24 eris-menu; ls -l "$D"/.rockbox/fonts/eris-*
 cp "$(dpkg -L fonts-inter | grep -i copyright)" "$P/Inter-license.txt"
 L=/usr/$T/lib
+echo "-- Bluetooth"
+NOTEST=1 bash "$ROOT/rockbox/bt/build.sh" "$W/bt" "$W/bt-out"; cp "$W/bt-out/eris-bt" "$ROOT/rockbox/bt/bt.sh" "$W/bt-out/sbc-license.txt" "$P/"
+mkdir -p "$P/firmware/ti-connectivity"; cp "$W/bt-out/TIInit_5.3.53.bts" "$P/firmware/ti-connectivity/"
 cp -L $L/ld-linux.so.3 "$P/"; cp -L $L/{libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libasound.so.2} "$P/lib/"
 # gcc's helper library, if anything asks for it
 cp -L "$(readlink -f "$($T-gcc -print-file-name=libgcc_s.so.1)")" "$P/lib/libgcc_s.so.1"

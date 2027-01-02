@@ -15,5 +15,6 @@ arm-linux-gnueabi-readelf -A "$OUT/eris-bt" | grep -E 'Tag_CPU_arch: v[789]|Tag_
 # What the kernel's driver sends to the chip at the start. HTC's script is not used: with its patches the chip (ROM 5.3.53) dies as soon as pairing
 # or a known key needs the cipher. The one command here turns the chip's own sleep mode off (HCILL_SLEEP_MODE, 0xfd0c).
 { printf 'BTSB\1\0\0\0'; head -c 24 /dev/zero; printf '\1\0\15\0\1\14\375\11\0\0\0\377\377\377\0\0\0'; } > "$OUT/TIInit_5.3.53.bts"
-cp "$W/sbc/COPYING.LIB" "$OUT/sbc-license.txt"; ls -l "$OUT"
+cp "$W/sbc/COPYING.LIB" "$OUT/sbc-license.txt"; rm -f "$OUT"/*.o; ls -l "$OUT"
+[ -n "${NOTEST:-}" ] && exit
 python3 "$HERE/test.py" "$W/t-pc" "$W/eris-bt-pc" & a=$!; python3 "$HERE/test.py" "$W/t-arm" qemu-arm -cpu arm1136 "$OUT/eris-bt" & b=$!; r=0; wait $a || r=1; wait $b || r=1; exit $r

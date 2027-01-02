@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..073bd77
+index 0000000..6e890fd
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2010 @@
+@@ -0,0 +1,2287 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -955,6 +955,8 @@ index 0000000..073bd77
 +#include "audio.h"
 +#include "sound.h"
 +#include "settings.h"
++#include "bt-eris.h"
++#include "pcm-alsa.h"
 +#include "playlist.h"
 +#include "playback.h"
 +#include "metadata.h"
@@ -983,7 +985,7 @@ index 0000000..073bd77
 +#define RED     0xd0342c
 +
 +enum { S_HOME, S_MUSIC, S_ARTISTS, S_ARTIST, S_ALBUMS, S_ALBUM, S_SONGS, S_PLAYLISTS, S_PLAYLIST, S_REMOVE, S_PICK,
-+       S_SETTINGS, S_EQ, S_ABOUT,       /* up to here: lists */
++       S_SETTINGS, S_EQ, S_BT, S_ABOUT,       /* up to here: lists */
 +       S_NOW, S_COVERS, S_USB, S_KEYS, S_SHEET, S_CONFIRM };
 +
 +struct scr { int id, arg, sel, top; bool rm; };         /* top: how far the list is scrolled, in pixels; rm: with trash cans */
@@ -999,7 +1001,7 @@ index 0000000..073bd77
 +static long toast_until;
 +
 +/* what the panel of a long press is about */
-+enum { K_SONG, K_ALBUM, K_ARTIST, K_LIST, K_ENTRY };
++enum { K_SONG, K_ALBUM, K_ARTIST, K_LIST, K_ENTRY, K_BT };
 +static struct { int kind, id, line, depth; bool rename; } act;
 +static struct { int list, n, *song, *line; } pl;        /* the playlist that is open */
 +static char typed[41];
@@ -1201,6 +1203,7 @@ index 0000000..073bd77
 +
 +static void push(int id, int arg);
 +static void trash(int i);
++static void long_row(int i);
 +
 +static void play(const int *songs, int n, int start)
 +{
@@ -1276,16 +1279,34 @@ index 0000000..073bd77
 +}
 +
 +/* percent: 2 percent are 1 dB (the setting counts tenths), 0 is silence */
++static struct { bool on, asleep, search, seek; int volume, tries; long next, polled; char last[18], name[64]; } bt = { .volume = 60 };
++static bool bt_out;             /* the music goes to Bluetooth */
++
++static void bt_volume(void)
++{
++    pcm_eris_volume(bt.volume ? (bt.volume - 100) * 5 : -1000);
++}
++
 +static int volume_get(void)
 +{
++    if (bt_out)                 /* has a volume of its own: a loud speaker must not make the headphones loud */
++        return bt.volume;
 +    return MAX(0, MIN(100, 100 + global_status.volume / 5));
 +}
 +
 +static void volume_add(int d)
 +{
 +    int p = MAX(0, MIN(100, volume_get() + d));
-+    global_status.volume = p ? (p - 100) * 5 : sound_min(SOUND_VOLUME);
-+    setvol();
++    if (bt_out)
++    {
++        bt.volume = p;
++        bt_volume();
++    }
++    else
++    {
++        global_status.volume = p ? (p - 100) * 5 : sound_min(SOUND_VOLUME);
++        setvol();
++    }
 +    volume_until = current_tick + 3 * HZ / 2;
 +    dirty = true;
 +}
@@ -1306,6 +1327,15 @@ index 0000000..073bd77
 +static const unsigned char eq_room[] = { 0, 74, 0, 63, 45, 53, 50 };
 +static int sleep_sel;
 +#define OWN_SETTINGS ROCKBOX_DIR "/eris-ui.txt"
++
++static void own_save(void)
++{
++    int k = open(OWN_SETTINGS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
++    if (k < 0)
++        return;
++    fdprintf(k, "dark %d\nbt %d\nbtvol %d\nbtlast %s\n", dark, bt.on, bt.volume, bt.last);
++    close(k);
++}
 +
 +static int nearest(const int *list, int n, int v)
 +{
@@ -1344,11 +1374,11 @@ index 0000000..073bd77
 +    dsp_eq_enable(i > 0);
 +}
 +
-+enum { SET_SHUFFLE, SET_REPEAT, SET_EQ, SET_OUT, SET_DARK, SET_LIGHT, SET_BRIGHT, SET_SLEEP, SET_UPDATE, SET_ABOUT, SET_N };
++enum { SET_SHUFFLE, SET_REPEAT, SET_EQ, SET_BT, SET_OUT, SET_DARK, SET_LIGHT, SET_BRIGHT, SET_SLEEP, SET_UPDATE, SET_ABOUT, SET_N };
 +
 +static void setting_row(int i, struct row *r)
 +{
-+    static const char * const t[] = { "Shuffle", "Repeat", "Equalizer", "Sound from", "Dark mode", "Screen off after", "Brightness",
++    static const char * const t[] = { "Shuffle", "Repeat", "Equalizer", "Bluetooth", "Sound from", "Dark mode", "Screen off after", "Brightness",
 +                                      "Sleep timer", "Update library", "About" };
 +    int l = global_settings.backlight_timeout;
 +    r->label = t[i];
@@ -1358,7 +1388,8 @@ index 0000000..073bd77
 +    case SET_REPEAT: r->value = global_settings.repeat_mode == REPEAT_ONE ? "One" :
 +                                global_settings.repeat_mode == REPEAT_ALL ? "All" : "Off"; break;
 +    case SET_EQ: r->value = eq_t[eq_current()]; break;
-+    case SET_OUT: r->value = global_settings.speaker_mode == 1 ? "Speaker" : "Automatic"; break;
++    case SET_BT: r->value = bt_out ? bt.name : bt.on ? "On" : "Off"; break;
++    case SET_OUT: r->value = bt_out ? "Bluetooth" : global_settings.speaker_mode == 1 ? "Speaker" : "Automatic"; break;
 +    case SET_DARK: r->value = dark ? "On" : "Off"; break;
 +    case SET_LIGHT: r->value = light_t[l <= 0 ? 3 : nearest(light, 3, l)]; break;
 +    case SET_BRIGHT: r->value = bright_t[nearest(bright, 4, global_settings.brightness)]; break;
@@ -1390,18 +1421,16 @@ index 0000000..073bd77
 +    case SET_EQ:
 +        push(S_EQ, 0);
 +        return;
++    case SET_BT:
++        push(S_BT, 0);
++        return;
 +    case SET_OUT:
 +        global_settings.speaker_mode = global_settings.speaker_mode == 1 ? 2 : 1;
 +        audio_enable_speaker(global_settings.speaker_mode);
 +        break;
 +    case SET_DARK:
 +        dark = !dark;
-+        k = open(OWN_SETTINGS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-+        if (k >= 0)
-+        {
-+            fdprintf(k, "dark %d\n", dark);
-+            close(k);
-+        }
++        own_save();
 +        return;
 +    case SET_LIGHT:
 +        k = global_settings.backlight_timeout <= 0 ? 3 : nearest(light, 3, global_settings.backlight_timeout);
@@ -1429,6 +1458,148 @@ index 0000000..073bd77
 +    settings_save();
 +}
 +
++/* ---------------------------------------------------------------- Bluetooth */
++
++static const struct bt_dev *bt_find(const char *addr)
++{
++    for (int i = 0; i < bt_now.n; i++)
++        if (!strcmp(bt_now.dev[i].addr, addr))
++            return &bt_now.dev[i];
++    return NULL;
++}
++
++static void bt_switch(bool on)
++{
++    bt.on = on;
++    bt.asleep = false;
++    bt.search = on;             /* nothing paired yet: look for something at once */
++    bt.tries = 0;
++    bt.seek = true;
++    bt.next = current_tick;
++    bt_power(on);
++    own_save();
++    dirty = true;
++}
++
++static void bt_search(void)
++{
++    if (bt_now.state == BT_SEARCHING)
++        bt_order("stop", NULL);
++    else if (bt_out && playing())       /* the chip does one thing at a time: the music would stumble */
++        say("Pause the music to search");
++    else
++        bt_order("scan", NULL);
++}
++
++static void bt_join(const struct bt_dev *d)
++{
++    strlcpy(bt.last, d->addr, sizeof(bt.last));
++    bt.seek = false;            /* until it worked, or the next start */
++    bt_order(d->paired ? "connect" : "pair", d->addr);
++    own_save();
++}
++
++static const char *bt_status(const struct bt_dev *d)
++{
++    bool it = !strcmp(d->addr, bt_now.music_addr);
++
++    if (it && bt_now.music >= BT_READY)
++        return "Connected";
++    if (it && bt_now.music == BT_CONNECTING)
++        return "Connecting...";
++    if (bt_now.state == BT_PAIRING && !strcmp(d->addr, bt.last))
++        return "Pairing...";
++    return d->paired ? "Tap to connect" : "New: tap to pair";
++}
++
++static int bt_rows(void)
++{
++    return !bt.on ? 1 : bt_now.state < BT_ON ? 1 : 2 + bt_now.n;
++}
++
++/* the sound goes where it should: to what is connected, else to the phone's own output */
++static void bt_sound(void)
++{
++    bool want = bt_now.music >= BT_READY && !pcm_eris_broken;
++    const struct bt_dev *d = bt_find(bt_now.music_addr);
++
++    if (want == bt_out)
++        return;
++    if (want)
++    {
++        global_settings.play_frequency = SAMPR_44;      /* what eris-bt takes */
++        audio_set_playback_frequency(SAMPR_44);
++        bt_volume();
++        if (!pcm_eris_route(BT_PIPE))
++            return;
++        bt_out = true;
++        bt.seek = true;
++        bt.tries = 0;
++        strlcpy(bt.last, bt_now.music_addr, sizeof(bt.last));
++        strlcpy(bt.name, d ? d->name : "Bluetooth", sizeof(bt.name));
++        say("Connected to %s", bt.name);
++        printf("Bluetooth takes the sound\n");
++    }
++    else
++    {
++        if (playing())          /* as when headphones are pulled out: never on through the speaker */
++            audio_pause();
++        pcm_eris_route(NULL);
++        global_settings.play_frequency = 0;
++        bt_out = false;
++        bt.next = current_tick + 3 * HZ;
++        say("%s is gone", bt.name);
++        printf("Bluetooth gave the sound back\n");
++    }
++    own_save();
++}
++
++/* called all the time */
++static void bt_tick(bool lit)
++{
++    if (TIME_BEFORE(current_tick, bt.polled + HZ / 3))
++        return;
++    bt.polled = current_tick;
++    if (bt.asleep && (lit || playing()))
++    {
++        bt.asleep = false;
++        bt.tries = 0;
++        bt.next = current_tick;
++        bt_power(true);
++    }
++    static char said[100];
++    if (bt_poll())
++    {
++        dirty = true;
++        if (strcmp(said, bt_now.note))
++        {
++            strlcpy(said, bt_now.note, sizeof(said));
++            if (said[0] && top_scr->id == S_BT && strncmp(said, "Pair", 4) && bt_now.music < BT_READY)
++                say("%s", said);
++        }
++    }
++    bt_sound();
++    if (!bt.on || bt_now.state != BT_ON || bt_now.music != BT_NO_MUSIC)
++        return;
++    const struct bt_dev *d = bt_find(bt.last);
++    if (d && d->paired)
++        bt.search = false;
++    if (bt.search)              /* just switched on */
++    {
++        bt.search = false;
++        for (int i = 0; i < bt_now.n; i++)
++            if (bt_now.dev[i].paired)
++                return;
++        bt_order("scan", NULL);
++    }
++    else if (bt.seek && d && d->paired && bt.tries < 8 && TIME_AFTER(current_tick, bt.next))
++    {
++        bt.tries++;             /* the last one used, if it is there */
++        bt.next = current_tick + 15 * HZ;
++        bt_order("connect", d->addr);
++    }
++}
++
 +/* ---------------------------------------------------------------- lists */
 +
 +static bool is_list(int id)
@@ -1453,6 +1624,7 @@ index 0000000..073bd77
 +    case S_PLAYLISTS: return lib_playlists();
 +    case S_SETTINGS: return SET_N;
 +    case S_EQ: return ARRAYLEN(eq_t);
++    case S_BT: return bt_rows();
 +    case S_ABOUT: return 4;
 +    }
 +    return 0;
@@ -1527,6 +1699,23 @@ index 0000000..073bd77
 +        r->label = eq_t[i];
 +        r->value = eq_current() == i ? "On" : "";
 +        break;
++    case S_BT:
++        if (!i)
++        {
++            r->label = "Bluetooth";
++            r->value = !bt.on ? "Off" : bt_now.state == BT_FAILED ? "Does not start" : bt_now.state < BT_ON ? "Starting..." : "On";
++        }
++        else if (i == 1)
++        {
++            r->label = bt_now.state == BT_SEARCHING ? "Searching..." : "Search";
++            r->sub = bt_now.state == BT_SEARCHING ? "Tap to stop" : "For speakers and headphones";
++        }
++        else
++        {
++            r->label = bt_now.dev[i - 2].name;
++            r->sub = bt_status(&bt_now.dev[i - 2]);
++        }
++        break;
 +    case S_ABOUT:
 +        snprintf(buf[0], sizeof(buf[0]), "%d", lib_songs());
 +        snprintf(buf[1], sizeof(buf[1]), "%d", lib_albums());
@@ -1563,6 +1752,7 @@ index 0000000..073bd77
 +    case S_KEYS: return act.rename ? "Rename" : "New Playlist";
 +    case S_SETTINGS: return "Settings";
 +    case S_EQ: return "Equalizer";
++    case S_BT: return "Bluetooth";
 +    case S_ABOUT: return "About";
 +    case S_NOW: return "Now Playing";
 +    case S_COVERS: return "Covers";
@@ -1634,6 +1824,8 @@ index 0000000..073bd77
 +
 +static const char *act_name(void)
 +{
++    if (act.kind == K_BT)
++        return bt_now.dev[act.id].name;
 +    return act.kind == K_ALBUM ? lib_album(act.id)->name : act.kind == K_ARTIST ? lib_artist(act.id)->name :
 +           act.kind == K_LIST ? lib_playlist_name(act.id) : lib_song(act.id)->title;
 +}
@@ -1654,6 +1846,12 @@ index 0000000..073bd77
 +    case S_ARTIST: act.kind = K_ALBUM; act.id = lib_artist(s->arg)->first + i; break;
 +    case S_ARTISTS: act.kind = K_ARTIST; act.id = i; break;
 +    case S_PLAYLISTS: act.kind = K_LIST; act.id = i; break;
++    case S_BT:
++        if (i < 2)
++            return false;
++        act.kind = K_BT;
++        act.id = i - 2;
++        break;
 +    case S_PLAYLIST: act.kind = K_ENTRY; act.id = pl.song[i]; act.line = pl.line[i]; break;
 +    default: return false;
 +    }
@@ -1755,7 +1953,10 @@ index 0000000..073bd77
 +static const char *option(int i)
 +{
 +    static const char * const t[][3] = { { "Add to Playlist", "Remove" }, { "Add to Playlist", "Remove" },
-+        { "Add to Playlist", "Remove" }, { "Rename", "Remove" }, { "Add to Playlist", "Remove from Playlist", "Delete from Phone" } };
++        { "Add to Playlist", "Remove" }, { "Rename", "Remove" }, { "Add to Playlist", "Remove from Playlist", "Delete from Phone" },
++        { "Connect", "Forget" } };
++    if (act.kind == K_BT && !i && !strcmp(bt_now.dev[act.id].addr, bt_now.music_addr))
++        return "Disconnect";
 +    return i < 3 ? t[act.kind][i] : NULL;
 +}
 +
@@ -1776,7 +1977,24 @@ index 0000000..073bd77
 +    const char *o = option(i);
 +
 +    depth = act.depth;
-+    if (!strcmp(o, "Add to Playlist"))
++    if (act.kind == K_BT)
++    {
++        const struct bt_dev *d = &bt_now.dev[act.id];
++        if (!strcmp(o, "Connect"))
++            bt_join(d);
++        else
++        {
++            bt.seek = false;
++            if (!strcmp(o, "Forget"))
++            {
++                if (!strcmp(bt.last, d->addr))
++                    bt.last[0] = 0;
++                own_save();
++            }
++            bt_order(!strcmp(o, "Forget") ? "forget" : "drop", d->addr);
++        }
++    }
++    else if (!strcmp(o, "Add to Playlist"))
 +        push(S_PICK, 0);
 +    else if (!strcmp(o, "Rename"))
 +        type_name(lib_playlist_name(act.id), true);
@@ -1828,6 +2046,13 @@ index 0000000..073bd77
 +        push(S_CONFIRM, 0);
 +}
 +
++/* the panel of a long press, for a row */
++static void long_row(int i)
++{
++    if (act_on(top_scr, i))
++        push(S_SHEET, 0);
++}
++
 +static void open_row(void)
 +{
 +    struct scr *s = top_scr;
@@ -1874,6 +2099,16 @@ index 0000000..073bd77
 +        break;
 +    }
 +    case S_SETTINGS: setting_tap(s->sel); break;
++    case S_BT:
++        if (!s->sel)
++            bt_switch(!bt.on);
++        else if (s->sel == 1)
++            bt_search();
++        else if (!strcmp(bt_now.dev[s->sel - 2].addr, bt_now.music_addr))
++            long_row(s->sel);
++        else
++            bt_join(&bt_now.dev[s->sel - 2]);
++        break;
 +    case S_EQ:
 +        eq_set(s->sel);
 +        settings_save();
@@ -1970,6 +2205,14 @@ index 0000000..073bd77
 +        text(f_row, x + 20, 6, LCD_WIDTH - 84 - x - 20, 1, INK, title(s));
 +    snprintf(p, sizeof(p), "%d%%", MAX(0, MIN(b, 100)));
 +    text(f_small, LCD_WIDTH - 84, 8, 44, 2, INK, p);
++    if (bt_out || bt_now.state >= BT_ON)        /* the Bluetooth sign: blue while it carries the music */
++    {
++        static const unsigned char sign[] = { 8, 12, 10, 73, 42, 28, 8, 28, 42, 73, 10, 12, 8 };
++        for (int i = 0; i < 13; i++)
++            for (int k = 0; k < 7; k++)
++                if (sign[i] & (64 >> k))
++                    rect(LCD_WIDTH - 88 + k, 9 + i, 1, 1, bt_out ? dark ? 0x5b9df0 : 0x1f66c4 : GREY);
++    }
 +    rect(LCD_WIDTH - 36, 9, 24, 13, GREY);
 +    rect(LCD_WIDTH - 35, 10, 22, 11, PAPER);
 +    rect(LCD_WIDTH - 12, 13, 2, 5, GREY);
@@ -2256,7 +2499,7 @@ index 0000000..073bd77
 +    text(f_row, 16, y + (HEAD - font_get(f_row)->height) / 2, LCD_WIDTH - 32, 1, GREY, act_name());
 +    for (int i = 0; i < options(); i++)
 +    {
-+        bool red = option(i)[0] == 'D' || !strcmp(option(i), "Remove");
++        bool red = !strncmp(option(i), "Delete", 6) || !strcmp(option(i), "Remove") || !strcmp(option(i), "Forget");
 +        int ry = y + HEAD + i * ROW;
 +        rect(0, ry, LCD_WIDTH, 1, L.line);
 +        if (s->sel == i + 1)
@@ -2266,7 +2509,7 @@ index 0000000..073bd77
 +        else
 +        {
 +            rect(20, ry + ROW / 2 - 1, 16, 3, INK);
-+            if (act.kind != K_ENTRY || !i)
++            if ((act.kind != K_ENTRY || !i) && strcmp(option(i), "Disconnect"))
 +                rect(27, ry + ROW / 2 - 8, 3, 16, INK);
 +        }
 +        text(f_menu, 52, ry + (ROW - font_get(f_menu)->height) / 2, LCD_WIDTH - 64, 0, s->sel == i + 1 ? WHITE : red ? RED : INK, option(i));
@@ -2439,6 +2682,12 @@ index 0000000..073bd77
 +    settings_save();
 +    status_save(true);
 +    playlist_shutdown();
++    if (bt.on)
++    {
++        bt_power(false);        /* it must not touch the card meanwhile */
++        for (int i = 0; i < 40 && !bt_stopped(); i++)
++            sleep(HZ / 10);
++    }
 +    lib_mark_changed();
 +    draw_usb(true);
 +    draw_bar(top_scr);
@@ -2670,7 +2919,7 @@ index 0000000..073bd77
 +
 +static void lock(bool on)
 +{
-+    sleep_at = current_tick + 6 * HZ;
++    sleep_at = current_tick + (bt_out ? 300 : 6) * HZ;
 +    eris_locked = on;
 +    backlight_on_ignore(on, 0);
 +    if (on)
@@ -2743,13 +2992,27 @@ index 0000000..073bd77
 +static void idle_sleep(bool lit)
 +{
 +    static int failed;
++    static long off_since;
 +
 +    if (lit || playing() || power_input_present() || failed > 20)
 +    {
-+        sleep_at = current_tick + (eris_locked ? 6 : 60) * HZ;   /* a touch wakes the screen only until then */
++        sleep_at = current_tick + (bt_out ? 300 : eris_locked ? 6 : 60) * HZ;  /* a touch wakes the screen only until then */
 +        return;
 +    }
 +    if (TIME_BEFORE(current_tick, sleep_at))
++        return;
++    if (bt.on && !bt.asleep)            /* the chip would drain the battery. It is switched on again with the screen */
++    {
++        bt.asleep = true;
++        bt_power(false);
++        bt_poll();
++        bt_sound();
++        toast_until = 0;
++        sleep_at = current_tick + HZ;
++        off_since = current_tick;
++        return;
++    }
++    if (bt.asleep && !bt_stopped() && TIME_BEFORE(current_tick, off_since + 10 * HZ))
 +        return;
 +    status_save(true);
 +    int r = eris_suspend();
@@ -2815,6 +3078,12 @@ index 0000000..073bd77
 +        while (read_line(own, line, sizeof(line)) > 0)
 +            if (!strncmp(line, "dark ", 5))
 +                dark = line[5] == '1';
++            else if (!strncmp(line, "bt ", 3))
++                bt.on = line[3] == '1';
++            else if (!strncmp(line, "btvol ", 6))
++                bt.volume = MAX(0, MIN(100, atoi(line + 6)));
++            else if (!strncmp(line, "btlast ", 7))
++                strlcpy(bt.last, line + 7, sizeof(bt.last));
 +        close(own);
 +    }
 +    if (f_small < 0 || f_row < 0 || f_big < 0)
@@ -2836,11 +3105,19 @@ index 0000000..073bd77
 +    }
 +    eris_splash_end(true);
 +    button_clear_queue();
++    global_settings.play_frequency = 0;
++    bt_poll();
++    bt.seek = true;
++    bt.next = current_tick;
++    if (bt.on)
++        bt_power(true);
 +
 +    while (1)
 +    {
 +        struct scr *s = top_scr;
 +        bool lit = !eris_locked && is_backlight_on(true);
++
++        bt_tick(lit);
 +
 +        if (eris_locked && is_backlight_on(true))
 +            backlight_off();            /* the charger was plugged in or out */
@@ -3074,10 +3351,10 @@ index 20b311e..7f4f6dd 100644
                     NULL, 3, ID2P(LANG_OFF), ID2P(LANG_PAUSE),
                     ID2P(LANG_HEADPHONE_UNPLUG_RESUME)),
 diff --git a/firmware/SOURCES b/firmware/SOURCES
-index b11e402..ee8d435 100644
+index b11e402..4b4cc57 100644
 --- a/firmware/SOURCES
 +++ b/firmware/SOURCES
-@@ -176,6 +176,16 @@ target/hosted/hiby/hibylinux_codec.c
+@@ -176,6 +176,17 @@ target/hosted/hiby/hibylinux_codec.c
  #endif
  #endif
  
@@ -3085,6 +3362,7 @@ index b11e402..ee8d435 100644
 +target/hosted/hiby/eris/button-eris.c
 +target/hosted/hiby/eris/powermgmt-eris.c
 +target/hosted/hiby/eris/usb-eris.c
++target/hosted/hiby/eris/bt-eris.c
 +target/hosted/hiby/debug-hiby.c
 +#ifndef BOOTLOADER
 +target/hosted/hiby/eris/erislinux_codec.c
@@ -3094,7 +3372,7 @@ index b11e402..ee8d435 100644
  #if defined(HIBY_R1) && !defined(SIMULATOR)
  target/hosted/hiby/usb-hiby-gadget.c
  target/hosted/hiby/r1/button-r1.c
-@@ -233,7 +243,7 @@ target/hosted/xduoo/xduoolinux_codec.c
+@@ -233,7 +244,7 @@ target/hosted/xduoo/xduoolinux_codec.c
  target/hosted/button-devinput.c
  #endif
  
@@ -3131,13 +3409,13 @@ index 949dd19..b3faa09 100644
  #elif defined(HIDIZS_AP80MAX)
 diff --git a/firmware/export/config/htceris.h b/firmware/export/config/htceris.h
 new file mode 100644
-index 0000000..2239978
+index 0000000..79a28c2
 --- /dev/null
 +++ b/firmware/export/config/htceris.h
 @@ -0,0 +1,67 @@
 +/*
 + * HTC Droid Eris (desirec, MSM7600) running Linux 7.x from the
-+ * HTC-Droid-Eris-Nougat project. No Android underneath.
++ * EriSonic project. No Android underneath.
 + */
 +#define MODEL_NUMBER 130
 +#define MODEL_NAME   "HTC Droid Eris"
@@ -3455,6 +3733,166 @@ index 1c5e2ab..2da227a 100644
      if(_last_touch_state == TOUCHSCREEN_STATE_DOWN)
      {
          return button_bitmap | touch;
+diff --git a/firmware/target/hosted/hiby/eris/bt-eris.c b/firmware/target/hosted/hiby/eris/bt-eris.c
+new file mode 100644
+index 0000000..baaefe1
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/bt-eris.c
+@@ -0,0 +1,128 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * HTC Droid Eris (desirec) running Linux. Based on the HiBy R3 Pro II port.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <fcntl.h>
++#include <spawn.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include "config.h"
++#include "bt-eris.h"
++
++#define DIR "/tmp/bt"
++
++struct bt_now bt_now;
++static char was[6000];
++static bool asked;              /* to be on: the program has not said anything yet */
++
++/* bt.sh switches the chip and the program on and off, behind our back: it takes a second or two */
++void bt_power(bool on)
++{
++    char *arg[] = { "sh", "-c", on ? "exec sh /sd/eris-player/bt.sh on >> /tmp/bt.log 2>&1 &" :
++                                     "exec sh /sd/eris-player/bt.sh off >> /tmp/bt.log 2>&1 &", NULL };
++    char *env[] = { "PATH=/bin:/sbin:/usr/bin", NULL };
++    pid_t pid;
++
++    asked = on;
++    unlink(DIR "/off");
++    if (!posix_spawn(&pid, "/bin/sh", NULL, NULL, arg, env))
++        waitpid(pid, NULL, 0);
++    was[0] = 0;
++}
++
++bool bt_stopped(void)
++{
++    return !access(DIR "/off", F_OK);
++}
++
++bool bt_poll(void)
++{
++    static const char * const music[] = { "off", "connecting", "ready", "playing" };
++    static struct bt_now b;
++    char buf[sizeof(was)] = "", *p, *next;
++    int fd = open(DIR "/state", O_RDONLY | O_CLOEXEC), n = 0;
++
++    if (fd >= 0)
++    {
++        n = read(fd, buf, sizeof(buf) - 1);
++        buf[n > 0 ? n : 0] = 0;
++        close(fd);
++    }
++    if (n <= 0)
++    {
++        enum bt_state s = asked ? BT_STARTING : BT_OFF;
++        bool news = bt_now.state != s;
++        memset(&bt_now, 0, sizeof(bt_now));
++        bt_now.state = s;
++        was[0] = 0;
++        return news;
++    }
++    if (!strcmp(buf, was))
++        return false;
++    strcpy(was, buf);
++    memset(&b, 0, sizeof(b));
++    for (p = buf; *p; p = next)
++    {
++        struct bt_dev *d = &b.dev[b.n];
++        int paired, connected, sound, at = 0;
++
++        next = strchr(p, '\n');
++        if (!next)
++            break;
++        *next++ = 0;
++        if (!strncmp(p, "state ", 6))
++            b.state = !strcmp(p + 6, "on") ? BT_ON : !strcmp(p + 6, "scanning") ? BT_SEARCHING : !strcmp(p + 6, "pairing") ? BT_PAIRING :
++                      !strcmp(p + 6, "failed") ? BT_FAILED : !strcmp(p + 6, "off") ? BT_OFF : BT_STARTING;
++        else if (!strncmp(p, "music ", 6))
++        {
++            char m[16] = "";
++            sscanf(p + 6, "%15s %17s", m, b.music_addr);
++            for (int i = 0; i < 4; i++)
++                if (!strcmp(m, music[i]))
++                    b.music = i;
++        }
++        else if (!strncmp(p, "note ", 5))
++            snprintf(b.note, sizeof(b.note), "%s", p + 5);
++        else if (b.n < BT_DEVS && sscanf(p, "dev %17s %d %d %d %*d %n", d->addr, &paired, &connected, &sound, &at) >= 4)
++        {
++            d->paired = paired;
++            d->connected = connected;
++            d->sound = sound;
++            snprintf(d->name, sizeof(d->name), "%s", at && p[at] ? p + at : d->addr);
++            if (paired || sound)        /* the others take no music */
++                b.n++;
++        }
++    }
++    bt_now = b;
++    return true;
++}
++
++void bt_order(const char *what, const char *addr)
++{
++    char s[60];
++    int fd = open(DIR "/ctl", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++    int n = snprintf(s, sizeof(s), "%s%s%s\n", what, addr ? " " : "", addr ? addr : "");
++
++    if (fd < 0)
++        return;
++    if (write(fd, s, n) < 0) {}
++    close(fd);
++}
+diff --git a/firmware/target/hosted/hiby/eris/bt-eris.h b/firmware/target/hosted/hiby/eris/bt-eris.h
+new file mode 100644
+index 0000000..d70950d
+--- /dev/null
++++ b/firmware/target/hosted/hiby/eris/bt-eris.h
+@@ -0,0 +1,20 @@
++/* Bluetooth of the HTC Droid Eris: eris-bt does the work, this starts it, reads what it says and gives it orders. */
++#ifndef BT_ERIS_H
++#define BT_ERIS_H
++
++#include <stdbool.h>
++
++enum bt_state { BT_OFF, BT_STARTING, BT_FAILED, BT_ON, BT_SEARCHING, BT_PAIRING };
++enum bt_music { BT_NO_MUSIC, BT_CONNECTING, BT_READY, BT_PLAYING };
++struct bt_dev { char addr[18], name[64]; bool paired, connected, sound; };
++#define BT_DEVS 64
++#define BT_PIPE "/tmp/bt/pcm"
++
++extern struct bt_now { enum bt_state state; enum bt_music music; char note[100], music_addr[18]; int n; struct bt_dev dev[BT_DEVS]; } bt_now;
++
++void bt_power(bool on);         /* returns at once */
++bool bt_stopped(void);          /* the chip has no power */
++bool bt_poll(void);             /* look what is new; true if something is */
++void bt_order(const char *what, const char *addr);
++
++#endif
 diff --git a/firmware/target/hosted/hiby/eris/button-eris.c b/firmware/target/hosted/hiby/eris/button-eris.c
 new file mode 100644
 index 0000000..98941e4
@@ -3950,20 +4388,25 @@ index 63661a1..93d4837 100644
  #ifdef HAVE_LCD_ENABLE
      if (lcd_active())
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
-index 10b379b..68edc3f 100644
+index 10b379b..7dbca17 100644
 --- a/firmware/target/hosted/pcm-alsa.c
 +++ b/firmware/target/hosted/pcm-alsa.c
-@@ -56,7 +56,9 @@
+@@ -56,7 +56,14 @@
  #include "logf.h"
  
  #include <pthread.h>
++#ifdef HTC_ERIS
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
++#endif
 +#include <sched.h>
  #include <signal.h>
 +#include <unistd.h>
  
  /* plughw:0,0 works with both, however "default" is recommended.
   * default doesnt seem to work with async callback but doesn't break
-@@ -99,7 +101,9 @@ static unsigned int xruns = 0;
+@@ -99,7 +106,9 @@ static unsigned int xruns = 0;
  
  static snd_async_handler_t *ahandler = NULL;
  static pthread_mutex_t pcm_mtx;
@@ -3974,7 +4417,7 @@ index 10b379b..68edc3f 100644
  
  static const char *playback_dev = DEFAULT_PLAYBACK_DEVICE;
  
-@@ -144,7 +148,11 @@ static int set_hwparams(snd_pcm_t *handle, unsigned long sampr)
+@@ -144,7 +153,11 @@ static int set_hwparams(snd_pcm_t *handle, unsigned long sampr)
          buffer_size = MIX_FRAME_SAMPLES * 2 * 4;
          period_size = MIX_FRAME_SAMPLES * 2;
      } else {
@@ -3986,7 +4429,55 @@ index 10b379b..68edc3f 100644
          period_size = MIX_FRAME_SAMPLES;
      }
  
-@@ -385,9 +393,13 @@ static void async_callback(snd_async_handler_t *ahandler)
+@@ -381,13 +394,61 @@ static bool copy_frames(bool first)
+     return true;
+ }
+ 
++#ifdef HTC_ERIS
++/* The second way out: a pipe to eris-bt, which takes 44.1 kHz samples at the speed they are played and sends them to Bluetooth
++ * headphones. While bt_fd is open, the sound card rests. */
++static int bt_fd = -1;
++static bool bt_runs;
++static size_t bt_at, bt_left;           /* what the pipe has not taken yet of frames[] */
++static volatile int bt_gain = 65536;    /* of 65536 */
++static int bt_gain_now;
++volatile bool pcm_eris_broken;          /* nobody reads the pipe any more */
++
++/* fills the pipe; false when there is nothing more to play */
++static bool feed_bt(void)
++{
++    while (bt_runs)
++    {
++        if (!bt_left)
++        {
++            if (!copy_frames(false))
++                return bt_runs = false;
++            int want = bt_gain, n = period_size;
++            for (int i = 0; i < n; i++)         /* a change of volume spreads over the piece: no clicks */
++            {
++                int g = bt_gain_now + (int64_t)(want - bt_gain_now) * i / n;
++                frames[2 * i] = (frames[2 * i] * (int64_t)g) >> 16;
++                frames[2 * i + 1] = (frames[2 * i + 1] * (int64_t)g) >> 16;
++            }
++            bt_gain_now = want;
++            bt_at = 0;
++            bt_left = n * 4;
++        }
++        ssize_t w = write(bt_fd, (char *)frames + bt_at, bt_left);
++        if (w <= 0)
++        {
++            if (w < 0 && errno == EPIPE)
++                pcm_eris_broken = true;
++            break;
++        }
++        bt_at += w;
++        bt_left -= w;
++    }
++    return bt_runs;
++}
++#endif
++
+ static void async_callback(snd_async_handler_t *ahandler)
  {
      int err;
  
@@ -4000,7 +4491,7 @@ index 10b379b..68edc3f 100644
  
      if (!handle) return;
  
-@@ -497,6 +509,48 @@ abort:
+@@ -497,6 +558,51 @@ abort:
      pthread_mutex_unlock(&pcm_mtx);
  }
  
@@ -4024,7 +4515,10 @@ index 10b379b..68edc3f 100644
 +        bool playing = false, hungry = false;
 +
 +        pthread_mutex_lock(&pcm_mtx);
-+        if (handle)
++        bool bt = bt_fd >= 0;
++        if (bt)
++            playing = feed_bt();
++        else if (handle)
 +        {
 +            snd_pcm_state_t state = snd_pcm_state(handle);
 +
@@ -4040,7 +4534,7 @@ index 10b379b..68edc3f 100644
 +            pthread_cond_wait(&started, &pcm_mtx);
 +        pthread_mutex_unlock(&pcm_mtx);
 +        if (playing)
-+            usleep(hungry ? 5000 : 30000);
++            usleep(bt ? 10000 : hungry ? 5000 : 30000);
 +    }
 +    return NULL;
 +}
@@ -4049,7 +4543,7 @@ index 10b379b..68edc3f 100644
  static void close_hwdev(void)
  {
      logf("closedev (%p)", handle);
-@@ -523,9 +577,11 @@ static void close_hwdev(void)
+@@ -523,9 +629,11 @@ static void close_hwdev(void)
  
  static void alsadev_cleanup(void)
  {
@@ -4062,7 +4556,7 @@ index 10b379b..68edc3f 100644
  }
  
  static void open_hwdev(const char *device, snd_pcm_stream_t mode)
-@@ -555,8 +611,19 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -555,8 +663,19 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
      pthread_mutexattr_t attr;
      pthread_mutexattr_init(&attr);
      pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
@@ -4082,7 +4576,7 @@ index 10b379b..68edc3f 100644
      /* assign alternative stack for the signal handlers */
      stack_t ss = {
          .ss_sp = signal_stack,
-@@ -585,6 +652,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -585,6 +704,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
      {
          panicf("Unable to install alternative signal stack: %s", strerror(err));
      }
@@ -4090,7 +4584,17 @@ index 10b379b..68edc3f 100644
  
  #ifdef HAVE_RECORDING
      current_alsa_mode = mode;
-@@ -650,7 +718,7 @@ static void sink_set_freq(uint16_t freq)
+@@ -631,6 +751,9 @@ static void sink_set_freq_nolock(uint16_t freq)
+         audiohw_mute(true);
+ #endif
+         snd_pcm_drop(handle);
++#ifdef HTC_ERIS
++        bt_left = 0;            /* set_hwparams makes new frames[] */
++#endif
+ 
+         set_hwparams(handle, sampr); // FIXME: check return code?
+         set_swparams(handle); // FIXME: check return code?
+@@ -650,7 +773,7 @@ static void sink_set_freq(uint16_t freq)
      sink_unlock();
  }
  
@@ -4099,7 +4603,7 @@ index 10b379b..68edc3f 100644
  {
      logf("PCM DMA stop (%d)", snd_pcm_state(handle));
  
-@@ -663,7 +731,7 @@ static void sink_dma_stop(void)
+@@ -663,7 +786,7 @@ static void sink_dma_stop(void)
  #endif
  }
  
@@ -4108,7 +4612,7 @@ index 10b379b..68edc3f 100644
  {
      logf("PCM DMA start (%p %d)", addr, size);
  
-@@ -731,6 +799,10 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -731,6 +854,10 @@ static void sink_dma_start(const void *addr, size_t size)
                              break;
                          }
                      }
@@ -4119,7 +4623,7 @@ index 10b379b..68edc3f 100644
                  }
  #endif
                  err = snd_pcm_start(handle);
-@@ -751,6 +823,24 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -751,6 +878,39 @@ static void sink_dma_start(const void *addr, size_t size)
      }
  }
  
@@ -4127,6 +4631,11 @@ index 10b379b..68edc3f 100644
 +static void sink_dma_stop(void)
 +{
 +    sink_lock();
++#ifdef HTC_ERIS
++    bt_runs = false;
++    bt_left = 0;
++    if (bt_fd < 0)
++#endif
 +    dma_stop();
 +    sink_unlock();
 +}
@@ -4134,6 +4643,16 @@ index 10b379b..68edc3f 100644
 +static void sink_dma_start(const void *addr, size_t size)
 +{
 +    sink_lock();
++#ifdef HTC_ERIS
++    if (bt_fd >= 0)
++    {
++        pcm_data = addr;
++        pcm_size = size;
++        bt_left = 0;
++        bt_runs = true;
++    }
++    else
++#endif
 +    dma_start(addr, size);
 +#ifdef HTC_ERIS
 +    pthread_cond_signal(&started);
@@ -4144,6 +4663,64 @@ index 10b379b..68edc3f 100644
  static void sink_dma_postinit(void)
  {
      audiohw_postinit();
+@@ -760,6 +920,41 @@ static void sink_dma_postinit(void)
+ #endif
+ }
+ 
++#ifdef HTC_ERIS
++/* Sends what plays into this pipe from now on, or to the sound card again (NULL). Music that plays goes on. */
++bool pcm_eris_route(const char *pipe)
++{
++    int fd = -1;
++
++    if (pipe && (fd = open(pipe, O_WRONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
++        return false;
++    sink_lock();
++    snd_pcm_state_t state = snd_pcm_state(handle);
++    bool run = bt_fd >= 0 ? bt_runs : state == SND_PCM_STATE_RUNNING || state == SND_PCM_STATE_XRUN;
++    if (bt_fd >= 0)
++        close(bt_fd);
++    else if (run)
++        snd_pcm_drop(handle);
++    bt_fd = fd;
++    bt_left = 0;
++    bt_gain_now = 0;
++    bt_runs = run && fd >= 0;
++    pcm_eris_broken = false;
++    if (run && fd < 0)
++        dma_start(pcm_data, pcm_size);
++    if (run)
++        pthread_cond_signal(&started);
++    sink_unlock();
++    return true;
++}
++
++/* 0.1 dB, 0 is full; -1000 and less is silence */
++void pcm_eris_volume(int db)
++{
++    bt_gain = db <= -1000 ? 0 : db >= 0 ? 65536 : fp_factor(fp_div(db, 10, 16), 16);
++}
++#endif
++
+ unsigned int pcm_alsa_get_rate(void)
+ {
+     return real_sample_rate;
+diff --git a/firmware/target/hosted/pcm-alsa.h b/firmware/target/hosted/pcm-alsa.h
+index 3fa6ffe..a915bbc 100644
+--- a/firmware/target/hosted/pcm-alsa.h
++++ b/firmware/target/hosted/pcm-alsa.h
+@@ -39,4 +39,11 @@ void pcm_alsa_set_capture_device(const char *device);
+ unsigned int pcm_alsa_get_rate(void);
+ unsigned int pcm_alsa_get_xruns(void);
+ 
++#ifdef HTC_ERIS
++#include <stdbool.h>
++bool pcm_eris_route(const char *pipe);
++void pcm_eris_volume(int db);
++extern volatile bool pcm_eris_broken;
++#endif
++
+ #endif /* __PCM_ALSA_RB_H__ */
 diff --git a/firmware/target/hosted/system-hosted.c b/firmware/target/hosted/system-hosted.c
 index f03687d..5a6d53e 100644
 --- a/firmware/target/hosted/system-hosted.c

@@ -4,10 +4,12 @@
  *
  * GPL v2 or later, as Rockbox. The encoder is BlueZ's libsbc (LGPL v2.1 or later).
  */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,7 +32,9 @@ char a2dp_note[100];
 static volatile int stop;
 static int pcm = -1, wake = -1, running;
 static const char *fake;
-static uint8_t addr[6], label;
+unsigned char a2dp_addr[6];
+#define addr a2dp_addr
+static uint8_t label;
 static pthread_t th;
 /* what we can do: 44.1 kHz, all channel modes, 4 to 16 blocks, 4 and 8 subbands, both kinds of allocation */
 static const uint8_t our_caps[] = { 1, 0, 7, 6, 0, 0, 0x2f, 0xff, 2, 53 };
@@ -217,6 +221,8 @@ static void play(int sg, int tr, int mtu, const uint8_t *conf, uint8_t sep)
 	fit = fit > 15 ? 15 : fit < 1 ? 1 : fit;
 	int want = fit * code;
 	msg("sbc: %d bytes a frame, %d frames a packet, %d kbit/s", frame, fit, (int)(8LL * frame * RATE / (code / 4) / 1000));
+	while (read(pcm, in, sizeof(in)) > 0)           /* left over from the last connection */
+		;
 	tell(A2DP_READY, "");
 
 	while (!stop) {
@@ -302,6 +308,7 @@ static void *work(void *x)
 	char why[100] = "";
 
 	(void)x;
+	pthread_setschedparam(pthread_self(), SCHED_FIFO, &(struct sched_param){ .sched_priority = 45 });       /* right after the player's own sound thread */
 	tell(A2DP_CONNECTING, NULL);
 	sg = dial(&m2);
 	if (sg < 0)
@@ -329,6 +336,8 @@ void a2dp_init(const char *pipe, int wake_fd, const char *f)
 	pcm = open(pipe, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 	if (pcm < 0)
 		msg("%s: %s", pipe, strerror(errno));
+	else
+		fcntl(pcm, F_SETPIPE_SZ, 16384);        /* 0.09 s: what is in here is still heard after a pause */
 }
 
 void a2dp_close(void)

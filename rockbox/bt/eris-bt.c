@@ -108,7 +108,7 @@ static void show(void)
 	FILE *f = fopen(a, "w");
 	if (!f)
 		return;
-	fprintf(f, "state %s\nmusic %s\nnote %s\n", scanning ? "scanning" : state, music[a2dp_state], note);
+	fprintf(f, "state %s\nmusic %s %s\nnote %s\n", scanning ? "scanning" : state, music[a2dp_state], a2dp_state ? text(a2dp_addr) : "", note);
 	for (int i = 0; i < n_devs; i++)
 		if (devs[i].paired || devs[i].seen)
 			fprintf(f, "dev %s %d %d %d %d %s\n", text(devs[i].addr), devs[i].paired, devs[i].connected, devs[i].sound, devs[i].rssi, devs[i].name);

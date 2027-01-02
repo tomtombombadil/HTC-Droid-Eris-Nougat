@@ -7,6 +7,7 @@ D=$(readlink -f "$1"); W=$2; OUT=$3/screens; HERE=$(cd "$(dirname "$0")" && pwd)
 rm -rf $E; mkdir -p /dev/shm/eris; ln -sfn /dev/shm/eris $E
 mkdir -p "$OUT" $E/ps/battery $E/ps/usb "$W/root/lib"; cp "$D/eris-player/ld-linux.so.3" "$W/root/lib/"
 echo Charging > $E/ps/battery/status; echo 4012000 > $E/ps/battery/voltage_now; echo 83 > $E/ps/battery/capacity; echo 1 > $E/ps/usb/online
+rm -rf /tmp/bt /tmp/bt.log /tmp/bt.lock $E/bt.*; cp "$D/eris-player/eris-bt" "$W/eris-bt.real"; install -m 755 "$HERE/fake-bt.py" "$D/eris-player/eris-bt"
 head -c 307200 /dev/zero > $E/fb.raw; rm -f $E/event0 $E/rates.txt $E/plug $E/slept $E/stall; mkfifo $E/event0
 python3 "$HERE/tones.py" make "$D/Music" || exit 1
 sudo ln -sfn "$D" /sd
@@ -56,12 +57,12 @@ hold 100 104; shot 28-hold-in-list 1; tap 100 396; shot 29-taken-out 1; has "../
 key 172; tap 100 75; tap 100 302; sleep 1; lists=$(cat "$M/Playlists/Hi.m3u8" | md5sum); echo 1800 > $E/stall; ball 1; sleep 0.2; hold 100 182; sleep 2; tap 100 396; sleep 1; tap 100 182; sleep 1	# held while the screen hangs: Hi has another song now
 [ "$(cat "$M/Playlists/Hi.m3u8" | md5sum)" = "$lists" ] && bad "a hold was taken for a tap"
 # dark, and removing: the question first, then only what was chosen goes
-key 172; tap 100 242; tap 100 302; shot 30-settings-dark 1; key 172; shot 31-home-dark 1; tap 100 75; shot 32-music-dark 1; tap 100 410; shot 33-remove-dark 1
+key 172; tap 100 242; tap 100 362; shot 30-settings-dark 1; key 172; shot 31-home-dark 1; tap 100 75; shot 32-music-dark 1; tap 100 410; shot 33-remove-dark 1
 tap 100 242; sleep 1; shot 34-remove-songs 0; tap 300 56; shot 35-question 1; tap 80 426; sleep 1; [ -e "$M/Loose/1.wav" ] || bad "Cancel removed it"
 tap 300 56; sleep 1; tap 240 426; shot 36-removed 2; [ -e "$M/Loose" ] && bad "1.wav or its folder is still there"
 key 158; tap 100 182; sleep 1; tap 300 104; sleep 1; tap 240 426; sleep 2; shot 37-album-removed 0; [ -e "$M/Grün/4.ogg" ] && bad "the album is still there"
 for f in "First Light/2.mp3" "First Light/3.flac" Evening.m3u Playlists/Hi.m3u8 "Grün/cover.jpg"; do [ -e "$M/$f" ] || bad "$f is gone, too"; done
-key 172; tap 100 242; tap 100 302; sleep 1; key 172
+key 172; tap 100 242; tap 100 362; sleep 1; key 172
 touch $E/plug; sleep 2; rm $E/plug; sleep 2	# headphones in and out again
 # the lock: a tap on the power key, and then only another one helps; dark by itself: a touch lights the screen and does nothing else
 lock=1; lit() { [ $(head -c 307200 $E/fb.raw | tr -d '\0' | wc -c) -gt 1000 ]; }
@@ -89,6 +90,21 @@ last 0x4 31; sleep 3; want dark "locked, and another key ended the sleep"; [ $(s
 last 0x4 20; sleep 3; want lit "the power key ended the sleep"; last 0x8 -1
 m=$(slept); sleep 3; want lit "3 s after that"; [ $(slept) = $m ] || { echo "it slept with the screen lit"; lock=0; }
 key 107; sleep 1; want dark "locked again"; echo 1 > $E/ps/usb/online; key 107; sleep 2; want lit "unlocked at the end"
+# Bluetooth: switch it on, find the speaker, pair, play to it without the phone making a sound, lose it, and have it come back by itself
+blue=1; no() { echo "Bluetooth: $1"; blue=0; }; size() { stat -c %s $E/$1 2>/dev/null || echo 0; }
+key 172; tap 100 242; tap 100 122; tap 100 242; shot 38-bluetooth-off 1;	# repeat all: the songs are only seconds long
+ tap 100 56; shot 39-speaker-found 7; grep -q "order scan" $E/bt.txt || no "it did not search by itself"
+tap 100 182; shot 40-connected 4; grep -q "order pair 11:22" $E/bt.txt || no "no order to pair"
+card=$(size sound.raw); key 217; tap 100 56; sleep 2; a=$(size bt.raw); sleep 4; b=$(size bt.raw); shot 41-playing-on-bluetooth 0
+echo "Bluetooth: $(((b - a) / 1764)) ms of music in 4 s"; [ $((b - a)) -gt 620000 ] && [ $((b - a)) -lt 800000 ] || no "the music does not run at its speed"
+key 115; echo 600 > $E/stall; sleep 2; key 107; sleep 2; key 107; sleep 1
+[ $(size sound.raw) = $card ] || no "the phone played, too"; grep GAP $E/bt.txt && no "gaps"
+key 231; sleep 2; grep -q "^rest" $E/bt.txt || no "pause did not stop it"; key 231; sleep 2
+touch $E/bt-gone; sleep 3; shot 42-speaker-gone 0; [ $(size sound.raw) = $card ] || no "the phone went on aloud when the speaker was gone"
+sleep 7; grep -q "order connect 11:22" $E/bt.txt || no "it did not come back"; c=$(size bt.raw); key 231; sleep 3; [ $(size bt.raw) -gt $((c + 300000)) ] || no "no music after it came back"; key 231
+key 172; tap 100 242; tap 100 242; hold 100 182; shot 43-bluetooth-hold 1; tap 100 450; sleep 1; grep -q "order forget" $E/bt.txt || no "not forgotten"
+tap 100 56; sleep 4; grep -q "order quit" $E/bt.txt && [ -e /tmp/bt/off ] || no "it did not switch off"
+cat $E/bt.txt /tmp/bt.log; cp $E/bt.txt "$OUT/bluetooth.txt"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
 grep "^GAP" "$OUT/player.log"
@@ -98,5 +114,6 @@ route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
 [ $hung = 1 ] || echo "the screen was never asked to hang"
 echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
+echo "Bluetooth: $([ $blue = 1 ] && echo good || echo BAD)"
 echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 37 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 43 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

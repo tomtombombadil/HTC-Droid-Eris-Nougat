@@ -41,7 +41,7 @@ def state():
 def wait(key, value, secs):
     end = time.time() + secs
     while time.time() < end:
-        if state().get(key, "").strip() == value: return True
+        if value in (state().get(key, "").strip(), (state().get(key, "").split() or [""])[0]): return True
         time.sleep(0.02)
     return False
 def order(s):
@@ -96,7 +96,7 @@ try:
     check(wait("music", "ready", 6) and [x[0] for x in s.seen].count(9) == 1, "rests when the music stops")
     with open(D + "/pcm", "wb") as f: f.write(tone(1))
     time.sleep(0.5)
-    check(state().get("music", "").strip() == "playing" and [x[0] for x in s.seen].count(7) == 2, "plays again")
+    check(state().get("music", "").split()[:1] == ["playing"] and [x[0] for x in s.seen].count(7) == 2, "plays again")
     s.sg.send(bytes([0x70, 10])); check(wait("music", "off", 5), "the headphones hang up")
     s = round_("modest", [0x26, 0x15, 2, 35], 3, 1000)
     order("drop 00:11:22:33:44:55"); check(wait("music", "off", 5), "drop")
