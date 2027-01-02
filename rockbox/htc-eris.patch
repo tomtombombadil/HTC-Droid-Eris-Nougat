@@ -926,7 +926,7 @@ index 0000000..66fd993
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..65a5ce4
+index 0000000..8d8dbf9
 --- /dev/null
 +++ b/apps/eris_ui.c
 @@ -0,0 +1,2964 @@
@@ -3174,10 +3174,10 @@ index 0000000..65a5ce4
 +static void draw_keys(void)
 +{
 +    char c[2] = { 0, 0 };
-+    bool look = finding(), pass = !look && key_for.hex[0];
++    bool hunt = finding(), pass = !hunt && key_for.hex[0];
 +    const char *shown = typed;
-+    int y = KEYS_Y + 4 * KEY_H, field = look ? BAR + 6 : BAR + 64;
-+    if (look)                   /* another name may have been typed since */
++    int y = KEYS_Y + 4 * KEY_H, field = hunt ? BAR + 6 : BAR + 64;
++    if (hunt)                   /* another name may have been typed since */
 +    {
 +        strlcpy(typed, find_text, sizeof(typed));
 +        key_for.hex[0] = 0;
@@ -3189,14 +3189,14 @@ index 0000000..65a5ce4
 +    snprintf(t, sizeof(t), pass ? "Password of %s" : "Name of the playlist", key_for.name);
 +
 +    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, PAPER);
-+    if (look)
++    if (hunt)
 +        draw_found();
 +    else
 +        text(f_small, 20, BAR + 40, LCD_WIDTH - 40, 0, GREY, t);
-+    rect(16, field, LCD_WIDTH - 32, look ? 42 : 52, L.frame);
-+    rect(17, field + 1, LCD_WIDTH - 34, look ? 40 : 50, PAPER);
-+    text(f_big, 28, field + ((look ? 42 : 52) - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? shown : pass || look ? "" : "My Playlist");
-+    rect(typed[0] ? 30 + w : 25, field + (look ? 7 : 12), 2, 28, BLUE1);
++    rect(16, field, LCD_WIDTH - 32, hunt ? 42 : 52, L.frame);
++    rect(17, field + 1, LCD_WIDTH - 34, hunt ? 40 : 50, PAPER);
++    text(f_big, 28, field + ((hunt ? 42 : 52) - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? shown : pass || hunt ? "" : "My Playlist");
++    rect(typed[0] ? 30 + w : 25, field + (hunt ? 7 : 12), 2, 28, BLUE1);
 +    rect(0, KEYS_Y - 6, LCD_WIDTH, LCD_HEIGHT - KEYS_Y + 6, L.strip);
 +    for (int r = 0; r < 4; r++)
 +        for (int k = 0; k < 10; k++)
@@ -3219,9 +3219,9 @@ index 0000000..65a5ce4
 +    rect(66, y + 2, 156, KEY_H - 6, dark ? L.track : WHITE);
 +    text(f_small, 66, y + 16, 156, 1, GREY, "space");
 +    shade(226, y + 2, 92, KEY_H - 6, BLUE1, BLUE2);
-+    if (look)
++    if (hunt)
 +        snprintf(t, sizeof(t), n_found < (int)ARRAYLEN(found) ? "Show %d" : "Show %d+", n_found);
-+    text(f_row, 226, y + 14, 92, 1, WHITE, look ? n_found ? t : "Show" : pass ? "Join" : "Done");
++    text(f_row, 226, y + 14, 92, 1, WHITE, hunt ? n_found ? t : "Show" : pass ? "Join" : "Done");
 +}
 +
 +static void type_key(int x, int y)
