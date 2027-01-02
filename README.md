@@ -21,8 +21,9 @@ its own, in the style of a classic pocket player.
 | Adding songs over USB: the phone shows up as a drive on the PC | Works |
 | Removing songs and making playlists on the phone itself | Works |
 | Deep sleep when nothing plays | Works. Battery life is not measured yet |
-| Bluetooth speakers and headphones | Pairing and music work with the one speaker tried so far, started by typed commands. Not in the menus yet |
-| Adding songs over Wi-Fi, video | Not done |
+| Bluetooth speakers and headphones (Settings > Bluetooth) | Pairing and music work with the one speaker tried. The page in the menus is new: tested on the stand-in phone only |
+| Adding songs over Wi-Fi (Music > Add Music): the phone shows an address, you open it in a browser and drag songs onto the page | New. Finds networks on the phone; the rest was tested on the stand-in phone only |
+| Video | Not done |
 
 Start-up times, keys and known problems are in the [release notes](docs/RELEASE-NOTES.md).
 
@@ -36,7 +37,8 @@ platform-tools, and a battery at 50 % or more.
 3. Download the builds (GitHub asks you to log in): Actions > **rockbox** > newest green run > `eris-player`, and Actions > **build** > newest green run > `eris-kernel`.
    Unpack `eris-kernel` into the folder `out` of this repository.
 4. Unpack `eris-player-sdcard.zip` into the root of the SD card. Put your songs in a folder named `Music`.
-5. With the phone in recovery: `.\tools\Install-ErisTestBoot.ps1 -Image .\out\eris-player-boot.img`. It checks the phone, saves the original `boot` partition
+5. For Wi-Fi only: copy `/system/etc/wifi/Fw1251r1c.bin` from your own phone to `eris-player/firmware/ti-connectivity/wl1251-fw.bin` on the SD card. It belongs to HTC/TI and is not in the builds.
+6. With the phone in recovery: `.\tools\Install-ErisTestBoot.ps1 -Image .\out\eris-player-boot.img`. It checks the phone, saves the original `boot` partition
    on its first run, writes only `boot`, and reads it back.
 
 To go back, start the recovery and run `.\tools\Install-ErisTestBoot.ps1 -Restore`. Nothing else on the phone is written.
@@ -50,8 +52,8 @@ use, so it was retired. The last version with Android, including its build scrip
 
 | Folder | What |
 |---|---|
-| `rockbox/` | The player: changes to Rockbox, build script, Bluetooth program, and the tests on a stand-in phone |
-| `patches/` | The Eris changes to the HeroNougat kernel: board, memory layout, screen, touch, sound, USB drive, sleep, Bluetooth |
+| `rockbox/` | The player: changes to Rockbox, build script, Bluetooth and Wi-Fi programs, and the tests on a stand-in phone |
+| `patches/` | The Eris changes to the HeroNougat kernel: board, memory layout, screen, touch, sound, USB drive, sleep, Bluetooth, Wi-Fi |
 | `boot/` | What starts on the phone: the player's start script, the start animation, and a small test system |
 | `tools/` | PowerShell scripts for the PC the phone is connected to |
 | `ci/`, `.github/` | The builds, which run on GitHub Actions |
@@ -62,7 +64,7 @@ use, so it was retired. The last version with Android, including its build scrip
 ## Credits and licences
 - **[Rockbox](https://www.rockbox.org)** decodes and plays the music. EriSonic is a changed version of it, under the GPL, version 2 or later. It is not an official Rockbox release.
 - **[HeroNougat](https://github.com/outhud/heronougat)** by outhud: the kernel work for the HTC Hero that all of this builds on. Kernel patches are GPL-2.0, as the kernel.
-- **[BlueZ](http://www.bluez.org)'s libsbc** (LGPL) packs the music for Bluetooth. The font is **Inter** (SIL Open Font License).
+- **[BlueZ](http://www.bluez.org)'s libsbc** (LGPL) packs the music for Bluetooth. **[wpa_supplicant](https://w1.fi/wpa_supplicant/)** (BSD) and **libnl** (LGPL) join Wi-Fi networks. The font is **Inter** (SIL Open Font License).
 - HTC's own files are not in this repository and must not be added to it.
 
 EriSonic is a hobby project, not connected to HTC, Verizon or Apple.
