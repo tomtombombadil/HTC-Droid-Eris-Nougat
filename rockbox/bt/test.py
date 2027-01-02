@@ -72,6 +72,7 @@ def round_(name, caps, secs, pitch):
     check(all(p[:2] == b"\x80\x60" for _, p in m), name + ": packet heads")
     q = [struct.unpack(">HI", p[2:8]) for _, p in m]
     per = q[1][1] - q[0][1]
+    check(all(p[13] == 0x9c and p[15] == c[3] for _, p in m), name + ": quality %d as agreed, %d bytes a packet" % (m[0][1][15], len(m[0][1])))
     check(all((b[0] - a[0]) & 0xffff == 1 and b[1] - a[1] == per for a, b in zip(q, q[1:])), name + ": %d packets in order" % len(q))
     late = max((t - m[0][0]) - i * per / 44100 for i, (t, _) in enumerate(m))
     check(late < 0.05, name + ": latest packet %.0f ms behind its time" % (late * 1000))
@@ -99,6 +100,7 @@ try:
     s.sg.send(bytes([0x70, 10])); check(wait("music", "off", 5), "the headphones hang up")
     s = round_("modest", [0x26, 0x15, 2, 35], 3, 1000)
     order("drop 00:11:22:33:44:55"); check(wait("music", "off", 5), "drop")
+    s.l.close()
     order("connect 00:11:22:33:44:55"); check(wait("note", "No connection: Connection refused", 5), "nobody there is said so")
     order("quit"); check(p.wait(5) == 0, "quits")
 finally:

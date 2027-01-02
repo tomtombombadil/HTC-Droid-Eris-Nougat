@@ -209,13 +209,14 @@ static void play(int sg, int tr, int mtu, const uint8_t *conf, uint8_t sep)
 		return;
 	}
 	sbc.endian = SBC_LE;
+	sbc.bitpool = conf[3];          /* the library leaves it at 32 */
 	int code = sbc_get_codesize(&sbc), frame = sbc_get_frame_length(&sbc);
 	if (mtu > (int)sizeof(out))
 		mtu = sizeof(out);
 	int fit = (mtu - 13) / frame;
 	fit = fit > 15 ? 15 : fit < 1 ? 1 : fit;
 	int want = fit * code;
-	msg("sbc: %s, %d bytes a frame, %d frames a packet, %d kbit/s", sbc_get_implementation_info(&sbc), frame, fit, (int)(8LL * frame * RATE / (code / 4) / 1000));
+	msg("sbc: %d bytes a frame, %d frames a packet, %d kbit/s", frame, fit, (int)(8LL * frame * RATE / (code / 4) / 1000));
 	tell(A2DP_READY, "");
 
 	while (!stop) {
