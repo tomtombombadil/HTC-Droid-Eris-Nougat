@@ -97,6 +97,23 @@ try:
     with open(D + "/pcm", "wb") as f: f.write(tone(1))
     time.sleep(0.5)
     check(state().get("music", "").split()[:1] == ["playing"] and [x[0] for x in s.seen].count(7) == 2, "plays again")
+    # its buttons
+    k = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); k.settimeout(3); k.connect(D + "/air.buttons"); fifo = os.open(D + "/buttons", os.O_RDONLY | os.O_NONBLOCK)
+    def av(hexs): k.send(bytes.fromhex(hexs)); return k.recv(700).hex()
+    def letters():
+        time.sleep(0.1)
+        try: return os.read(fifo, 50).decode()
+        except BlockingIOError: return ""
+    check(av("10110e00487c4400") == "12110e09487c4400" and letters() == "P" and av("20110e00487cc400") == "22110e09487cc400" and letters() == "", "play: answered, one letter, none for letting go")
+    for op, c in (("46", "p"), ("4b", "n"), ("4c", "b"), ("45", "s"), ("41", "+")): check(av("10110e00487c%s00" % op) == "12110e09487c%s00" % op and letters() == c, "button " + c)
+    check(av("30110e01ff30ffffffffff") == "32110e0cff300748001958", "unit info"); check(av("30110e01ff3107ffffffff") == "32110e0cff310748ffffff", "subunit info")
+    check(av("40110e0148000019581000000103") == "42110e0c48000019581000000303" + "0101", "knows one event")
+    order("playing"); time.sleep(0.4)
+    check(av("50110e034800001958310000050100000000") == "52110e0f48000019583100000201" + "01", "told that it plays")
+    order("paused"); check(k.recv(700).hex() == "52110e0d48000019583100000201" + "02", "and when that changes")
+    check(av("60110e01480000195830000000") == "62110e0c480000195830000009" + "ff" * 8 + "02", "play status"); check(av("70110e01480000195820000000") == "72110e0a48000019582000000100", "says no to what it can not")
+    check(av("80111e00487c4400") == "83111e", "not for us"); k.send(b"\x10"); k.send(bytes.fromhex("10110e00")); k.close(); time.sleep(0.5)
+    k = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); k.settimeout(3); k.connect(D + "/air.buttons"); check(av("10110e00487c4b00") == "12110e09487c4b00" and letters() == "n", "comes back after nonsense")
     s.sg.send(bytes([0x70, 10])); check(wait("music", "off", 5), "the headphones hang up")
     s = round_("modest", [0x26, 0x15, 2, 35], 3, 1000)
     order("drop 00:11:22:33:44:55"); check(wait("music", "off", 5), "drop")

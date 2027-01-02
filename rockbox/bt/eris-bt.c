@@ -347,6 +347,10 @@ static void event(const uint8_t *b, int n)
 
 static int order(char *l)
 {
+	if (!strcmp(l, "playing") || !strcmp(l, "paused")) {     /* what the player does: some speakers want to know */
+		avrcp_playing(l[1] == 'l');
+		return 1;
+	}
 	uint8_t a[6];
 	char *arg = strchr(l, ' ');
 	struct dev *d = NULL;
@@ -412,6 +416,8 @@ int main(int argc, char **argv)
 	fcntl(wk[0], F_SETFL, O_NONBLOCK);
 	snprintf(line, sizeof(line), "%s/pcm", dir); unlink(line); mkfifo(line, 0600);
 	a2dp_init(line, wk[1], fake);
+	snprintf(line, sizeof(line), "%s/buttons", dir); unlink(line); mkfifo(line, 0600);
+	avrcp_init(line, fake);
 	keys_read(); show();
 	if (fake) {
 		powered = 1; idx = 0; state = "on"; mg = open("/dev/null", O_WRONLY); show();

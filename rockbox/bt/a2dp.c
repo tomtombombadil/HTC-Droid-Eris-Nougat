@@ -57,7 +57,7 @@ static void tell(int state, const char *note)
 }
 
 /* one L2CAP connection, or a local socket for the tests. *mtu: the largest packet the other side takes */
-static int dial(int *mtu)
+int a2dp_dial(int psm, int *mtu)
 {
 	int fd, err = 0;
 	socklen_t len;
@@ -73,7 +73,7 @@ static int dial(int *mtu)
 		*mtu = 672;
 		return fd;
 	}
-	struct { uint16_t family, psm; uint8_t addr[6]; uint16_t cid; uint8_t type; } to = { .family = 31, .psm = PSM_AVDTP };
+	struct { uint16_t family, psm; uint8_t addr[6]; uint16_t cid; uint8_t type; } to = { .family = 31, .psm = psm };
 	struct { uint8_t level, key_size; } sec = { 2, 0 };
 	struct { uint16_t omtu, imtu, flush; uint8_t mode, fcs, max_tx; uint16_t win; } opt;
 	_Static_assert(sizeof(to) == 14 && sizeof(opt) == 12, "as in the kernel");
@@ -310,12 +310,12 @@ static void *work(void *x)
 	(void)x;
 	pthread_setschedparam(pthread_self(), SCHED_FIFO, &(struct sched_param){ .sched_priority = 45 });       /* right after the player's own sound thread */
 	tell(A2DP_CONNECTING, NULL);
-	sg = dial(&m2);
+	sg = a2dp_dial(PSM_AVDTP, &m2);
 	if (sg < 0)
 		snprintf(why, sizeof(why), "No connection: %s", strerror(errno));
 	else if (!negotiate(sg, conf, &sep))
 		snprintf(why, sizeof(why), "The device does not take music");
-	else if ((tr = dial(&mtu)) < 0)
+	else if ((tr = a2dp_dial(PSM_AVDTP, &mtu)) < 0)
 		snprintf(why, sizeof(why), "No music channel: %s", strerror(errno));
 	else {
 		play(sg, tr, mtu, conf, sep);

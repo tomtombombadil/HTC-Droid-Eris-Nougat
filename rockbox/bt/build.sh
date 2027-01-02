@@ -6,7 +6,7 @@ V=2.1; SUM=426633cabd7c798236443516dfa8335b47e004b0ef37ff107e0c7ead3299fcc2
 curl -fsSL --retry 3 -m 60 -o "$W/sbc.tar.xz" https://www.kernel.org/pub/linux/bluetooth/sbc-$V.tar.xz
 echo "$SUM  $W/sbc.tar.xz" | sha256sum -c -
 tar xJf "$W/sbc.tar.xz" -C "$W/sbc" --strip-components=1
-build() { local out=$1; shift; "$@" -O2 -Wall -Wextra -Wno-sign-compare -Werror -I"$W/sbc" -c -o "$out.1.o" "$HERE/eris-bt.c"; "$@" -O2 -Wall -Wextra -Werror -I"$W/sbc" -c -o "$out.2.o" "$HERE/a2dp.c"
+build() { local out=$1; shift; "$@" -O2 -Wall -Wextra -Wno-sign-compare -Werror -I"$W/sbc" -c -o "$out.1.o" "$HERE/eris-bt.c"; "$@" -O2 -Wall -Wextra -Werror -I"$W/sbc" -c -o "$out.2.o" "$HERE/a2dp.c"; "$@" -O2 -Wall -Wextra -Werror -c -o "$out.3.o" "$HERE/avrcp.c"
 	for f in sbc sbc_primitives sbc_primitives_armv6 sbc_primitives_neon sbc_primitives_mmx sbc_primitives_sse sbc_primitives_iwmmxt; do "$@" -O2 -w -c -o "$out.$f.o" "$W/sbc/sbc/$f.c"; done
 	"$@" -static -s -pthread -o "$out" "$out".*.o; }
 build "$OUT/eris-bt" arm-linux-gnueabi-gcc -march=armv6 -marm -mfloat-abi=soft & a=$!
