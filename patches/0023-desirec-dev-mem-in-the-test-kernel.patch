@@ -1,0 +1,30 @@
+From db641e356703220631063a3f3f8397407f9400e9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 21:23:09 -0500
+Subject: [PATCH] desirec: /dev/mem in the test kernel
+
+To look at a serial port that has gone quiet. Only root can open it, and everything in this kernel is root.
+---
+ arch/arm/configs/desirec_test_defconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
+index 9f614cc..e0d0647 100644
+--- a/arch/arm/configs/desirec_test_defconfig
++++ b/arch/arm/configs/desirec_test_defconfig
+@@ -65,7 +65,6 @@ CONFIG_VT=y
+ CONFIG_SERIAL_MSM=y
+ CONFIG_SERIAL_DEV_BUS=y
+ # CONFIG_HW_RANDOM is not set
+-# CONFIG_DEVMEM is not set
+ # CONFIG_DEVPORT is not set
+ CONFIG_I2C=y
+ CONFIG_I2C_CHARDEV=y
+@@ -153,3 +152,4 @@ CONFIG_BT=y
+ # CONFIG_BT_DEBUGFS is not set
+ CONFIG_BT_HCIUART=y
+ CONFIG_BT_HCIUART_LL=y
++CONFIG_DEVMEM=y
+-- 
+2.56.1.windows.2
+
