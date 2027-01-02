@@ -1,6 +1,8 @@
-# Droid Eris: Android 7.1 port
+# EriSonic: a music player for the Droid Eris
 
-Goal: HeroNougat (Android 7.1.2_r39, Linux 7.3.8) running on Tom's HTC Droid Eris, so he can see how fast it feels and
+The goal since 2027-01-01 is **EriSonic**, the music player. The repository was called `HTC-Droid-Eris-Nougat` until then; the folder on Tom's PC still is.
+
+First goal (reached, too slow to use): HeroNougat (Android 7.1.2_r39, Linux 7.3.8) running on Tom's HTC Droid Eris, so he can see how fast it feels and
 which apps work. Written on 2026-12-25 without access to the phone. **Everything below marked "unproven" is
 an expectation, not a result.** Update this file as things are proven or disproven.
 

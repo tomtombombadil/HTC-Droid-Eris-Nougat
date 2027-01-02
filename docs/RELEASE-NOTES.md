@@ -1,5 +1,45 @@
 # Release notes
 
+## EriSonic, the music player (runs on the phone since 2027-01-01, still a test build)
+Since Android is too slow on this phone, `rockbox/` turns it into a music player instead: the same kernel, no Android, and
+[Rockbox](https://www.rockbox.org) from the SD card, with an interface of its own in the style of an iPod.
+Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
+
+**Seen on the phone:**
+- It starts by itself. HTC's white bootloader screen shows for about 5 s, then it is dark for about 2 s, then a start animation (the dwarf planet Eris with a
+  record for a ring) runs for 5 s while the player loads. Filmed: first page about 12 s after the white screen appears.
+- WAV, MP3, FLAC, OGG and Opus played one after the other (five test files, 44.1 and 48 kHz) without a gap in the sound driver's counters. The
+  processor was 8 to 18 % busy, 29 % for Opus. Headphones work. Loud bass distorted at first; the equalizer
+  presets now leave room for what they boost.
+- **Songs over USB:** the phone lends its SD card to the PC as an ordinary drive, without an extra Windows driver. Copying runs at about 2.3 to 2.8 MB/s.
+  Eject the drive in Windows and the player comes back by itself.
+- The battery charges on USB while the player runs.
+- **Playlists and removing music** on the phone itself: hold a song, album, artist or playlist. Dark mode under Settings. Tested on the stand-in phone.
+- Waking the screen no longer interrupts the music.
+- **Lock:** a tap on End locks, only another tap unlocks. A screen that went dark by itself also wakes from a touch.
+- **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. On by default since build `feee71e3`.
+  The screen is on 0.7 s after the phone wakes. The longest sleep so far is 27 s, and battery life is not measured yet.
+- **Switching off:** holding End works with the cable out.
+
+- **Bluetooth** (build `eris-b6eead94`, typed commands only, not in the menus yet): paired with one speaker, by PIN and the modern way, and played music at
+  327 kbit/s without a dropout that the owner could hear. Reconnecting took under a second. Needs no file from HTC.
+
+**Not done or not proven:** battery life, Wi-Fi transfer, Bluetooth range and battery use, video.
+
+**Licence:** the player is Rockbox (GPL version 2 or later) with the changes in `rockbox/htc-eris.patch`; `rockbox/build.sh` builds it from Rockbox's own
+source. The licence texts are on the card in `.rockbox/docs`. The font is Inter (SIL Open Font License).
+
+| Key | In the player |
+|---|---|
+| Touch, trackball | move through the lists and choose |
+| Call key, trackball click | play, pause, choose |
+| Home / Search | first page / Songs |
+| Menu, Back | back |
+| End | lock, unlock; hold it to switch the phone off |
+| Volume keys | volume, also with the screen off |
+
+# Android 7.1.2 (an experiment, no longer the goal)
+
 ## First start of Android 7.1.2 on a Droid Eris (2026-12-31, build `eris-0dfb46ca`)
 HeroNougat 1.0-beta7 with the Eris kernel started on the first try and reached the home screen.
 **This is a test build, not a finished ROM.** Only the phone's `boot` partition is written; Android itself is files on the SD card.
@@ -62,38 +102,3 @@ Screen, SD card, USB (`adb`), Android's lock screen and home screen. In the test
   charges (418 mA measured on USB in the test system).
 - Settings closes itself when you open Developer options, and on one item under Security.
 - The clock starts at midnight on 1 January 1970 and sets itself once Wi-Fi is connected.
-
-## EriSonic, the music player (runs on the phone since 2027-01-01, still a test build)
-Since Android is too slow on this phone, `rockbox/` turns it into a music player instead: the same kernel, no Android, and
-[Rockbox](https://www.rockbox.org) from the SD card, with an interface of its own in the style of an iPod.
-Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
-
-**Seen on the phone:**
-- It starts by itself. HTC's white bootloader screen shows for about 5 s, then it is dark for about 2 s, then a start animation (the dwarf planet Eris with a
-  record for a ring) runs for 5 s while the player loads. Filmed: first page about 12 s after the white screen appears.
-- WAV, MP3, FLAC, OGG and Opus played one after the other (five test files, 44.1 and 48 kHz) without a gap in the sound driver's counters. The
-  processor was 8 to 18 % busy, 29 % for Opus. Headphones work. Loud bass distorted at first; the equalizer
-  presets now leave room for what they boost.
-- **Songs over USB:** the phone lends its SD card to the PC as an ordinary drive, without an extra Windows driver. Copying runs at about 2.3 to 2.8 MB/s.
-  Eject the drive in Windows and the player comes back by itself.
-- The battery charges on USB while the player runs.
-- **Playlists and removing music** on the phone itself: hold a song, album, artist or playlist. Dark mode under Settings. Tested on the stand-in phone.
-- Waking the screen no longer interrupts the music.
-- **Lock:** a tap on End locks, only another tap unlocks. A screen that went dark by itself also wakes from a touch.
-- **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. On by default since build `feee71e3`.
-  The screen is on 0.7 s after the phone wakes. The longest sleep so far is 27 s, and battery life is not measured yet.
-- **Switching off:** holding End works with the cable out.
-
-**Not done or not proven:** battery life, Wi-Fi transfer, Bluetooth, video.
-
-**Licence:** the player is Rockbox (GPL version 2 or later) with the changes in `rockbox/htc-eris.patch`; `rockbox/build.sh` builds it from Rockbox's own
-source. The licence texts are on the card in `.rockbox/docs`. The font is Inter (SIL Open Font License).
-
-| Key | In the player |
-|---|---|
-| Touch, trackball | move through the lists and choose |
-| Call key, trackball click | play, pause, choose |
-| Home / Search | first page / Songs |
-| Menu, Back | back |
-| End | lock, unlock; hold it to switch the phone off |
-| Volume keys | volume, also with the screen off |
