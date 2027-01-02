@@ -77,6 +77,7 @@ Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris
 - **Songs over USB:** the phone lends its SD card to the PC as an ordinary drive, without an extra Windows driver. Copying runs at about 2.3 to 2.8 MB/s.
   Eject the drive in Windows and the player comes back by itself.
 - The battery charges on USB while the player runs.
+- **Playlists and removing music** on the phone itself: hold a song, album, artist or playlist. Dark mode under Settings. Tested on the stand-in phone.
 - Waking the screen no longer interrupts the music.
 - **Lock:** a tap on End locks, only another tap unlocks. A screen that went dark by itself also wakes from a touch.
 - **Deep sleep:** the processor's power is cut when nothing plays, and the power key ends it. On by default since build `feee71e3`.

@@ -140,6 +140,9 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   after the kernel, at least 5 s, until the player's first page is ready; a key or a touch skips it (not tried). `/tmp/splash-end` = finish, `/tmp/splash-now` = at once.
   The name on it is `name.h`, made by `New-SplashName.ps1 -Text EriSonic -Accent 3`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
   The white screen of about 5 s before it is HTC's bootloader and stays.
+- **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings in tall rows; Add Music and Remove Music are in the Music menu. Holding a row
+  for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
+  with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
 - **On the phone since 2027-01-01 18:59:** `eris-player-boot.img` and player of `81def97d`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
