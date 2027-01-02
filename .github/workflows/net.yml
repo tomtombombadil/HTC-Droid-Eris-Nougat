@@ -1,0 +1,21 @@
+# eris-net (Wi-Fi and the page for the browser) by itself: quick to build and to test
+name: wifi
+on:
+  push:
+    paths: ['rockbox/net/**', '.github/workflows/net.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wifi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user bison flex > /dev/null
+      - run: bash rockbox/net/build.sh "$RUNNER_TEMP/w" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eris-net
+          path: ${{ runner.temp }}/out

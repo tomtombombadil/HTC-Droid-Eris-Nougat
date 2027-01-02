@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EriSonic</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--paper:#fff;--ink:#15181c;--soft:#69727d;--line:#dfe3e8;--hover:#f1f5fa;--blue:#1f66c4;--red:#c2352b;--drop:#dceafb}
+@media(prefers-color-scheme:dark){:root{--paper:#14171b;--ink:#eceff2;--soft:#98a2ad;--line:#2c3239;--hover:#1e2329;--blue:#6ba6f2;--red:#f0766c;--drop:#1d3350}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif;min-height:100vh}
+main{max-width:820px;margin:0 auto;padding:24px 16px 180px}
+h1{font-size:26px;margin:0}h1 b{color:var(--blue);font-weight:inherit}
+#free{color:var(--soft);margin:2px 0 18px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover{background:var(--hover)}
+button.main{background:var(--blue);border-color:var(--blue);color:var(--paper)}
+button:focus-visible,.row:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+ul{list-style:none;margin:0;padding:0}ul ul{padding-left:22px}
+.row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer}
+.row:hover{background:var(--hover)}
+.row.on{background:var(--hover);font-weight:600}
+.row.drop,body.drop #tree{background:var(--drop)}
+body.drop #tree{border-radius:10px}
+.row .n{flex:1;min-width:0;overflow-wrap:anywhere}
+.row .s{color:var(--soft);font-size:14px;font-weight:400;white-space:nowrap}
+.row .a{width:14px;color:var(--soft);transition:transform .12s;flex:none}
+.open>.row .a{transform:rotate(90deg)}
+.row svg{flex:none;color:var(--soft)}.dir>.row svg.i{color:var(--blue)}
+.row .x{visibility:hidden;border:0;padding:4px 8px;color:var(--red);font-size:14px}
+.row:hover .x,.row:focus-within .x{visibility:visible}
+@media(hover:none){.row .x{visibility:visible}}
+.none{color:var(--soft);padding:7px 30px}
+#up{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--line);padding:12px 16px}
+#up div{max-width:788px;margin:0 auto}#up[hidden]{display:none}
+progress{width:100%;height:10px;accent-color:var(--blue)}
+#what{overflow-wrap:anywhere}#more{color:var(--soft);font-size:14px;white-space:pre-line}
+#hint{color:var(--soft);margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>Eri<b>Sonic</b></h1>
+<p id="free">&nbsp;</p>
+<div class="bar">
+<button class="main" id="files">Add files</button>
+<button id="folder">Add a folder</button>
+<button id="new">New folder</button>
+</div>
+<ul id="tree" aria-label="Music on the phone"></ul>
+<p id="hint">Drag songs or whole folders onto a folder here. Keep this page open, and the Wi-Fi page on the phone, until everything is there.</p>
+<input type="file" id="f1" multiple hidden><input type="file" id="f2" webkitdirectory hidden>
+</main>
+<section id="up" aria-live="polite" hidden><div><div id="what"></div><progress id="bar" max="1" value="0"></progress><div id="more"></div></div></section>
+<script>
+const $ = id => document.getElementById(id), enc = p => p.split('/').map(encodeURIComponent).join('/');
+const good = /\.(mp3|flac|ogg|oga|opus|m4a|m4b|mp4|aac|wav|aif|aiff|wma|ape|wv|mpc|mp2|ac3|m3u8?|jpe?g|png|bmp|lrc|cue)$/i;
+const size = n => n < 1e6 ? Math.ceil(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(1) + ' GB';
+const icon = d => `<svg class="i" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="${d ? 'M2 4h6l2 2h8v10H2z' : 'M7 3l10-2v12a3 3 0 1 1-2-2.8V5L9 6.2V15a3 3 0 1 1-2-2.8z'}"/></svg>`;
+let chosen = '', queue = [], busy = false, total = 0, sent = 0, count = 0, skipped = 0, old = 0, failed = [];
+const nodes = new Map();        // folder path > its element
+
+async function ask(url, o) {
+  const r = await fetch(url, o && {...o, headers: {'X-EriSonic': '1'}});
+  if (!r.ok) throw new Error(await r.text());
+  return r;
+}
+const list = async p => {
+  const j = await (await ask('/list?' + enc(p))).json();
+  $('free').textContent = size(j.free) + ' free on the card';
+  return j.items.sort((a, b) => (b.d || 0) - (a.d || 0) || a.n.localeCompare(b.n, undefined, {numeric: true}));
+};
+const fail = e => alert(e instanceof TypeError ? 'The phone does not answer. Is its Wi-Fi page still open?' : e.message);
+
+function choose(p) {
+  chosen = p;
+  document.querySelectorAll('.row.on').forEach(r => r.classList.remove('on'));
+  nodes.get(p)?.firstChild.classList.add('on');
+}
+function item(path, x, root) {
+  const li = document.createElement('li'), row = document.createElement('div');
+  row.className = 'row'; row.tabIndex = 0;
+  row.innerHTML = `<span class="a">${x.d ? '▸' : ''}</span>${icon(x.d)}<span class="n"></span><span class="s"></span>${root ? '' : '<button class="x">Delete</button>'}`;
+  row.querySelector('.n').textContent = x.n;
+  li.append(row);
+  if (x.d) {
+    li.className = 'dir'; li.append(document.createElement('ul')); nodes.set(path, li);
+    row.onclick = () => { const open = li.classList.contains('open') && (chosen === path || root); choose(path); open ? li.classList.remove('open') : fill(path).catch(fail); };
+  } else {
+    row.querySelector('.s').textContent = size(x.s);
+    row.onclick = () => { const a = document.createElement('a'); a.href = '/get?' + enc(path); a.download = x.n; a.click(); };
+    row.title = 'Click to download';
+  }
+  row.onkeydown = e => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); } };
+  row.dataset.to = x.d ? path : path.slice(0, path.lastIndexOf('/'));
+  if (!root) row.querySelector('.x').onclick = async e => {
+    e.stopPropagation();
+    if (!confirm(`Delete "${x.n}"${x.d ? ' and everything in it' : ''} from the phone?`)) return;
+    try { await ask('/delete?' + enc(path), {method: 'POST'}); } catch (e) { fail(e); }
+    const up = path.slice(0, path.lastIndexOf('/'));
+    if ((chosen + '/').startsWith(path + '/')) choose(up);
+    fill(up).catch(fail);
+  };
+  return li;
+}
+async function fill(path) {
+  const li = nodes.get(path);
+  if (!li) return;
+  const items = await list(path), ul = li.lastChild, was = [...nodes.keys()].filter(p => p.startsWith(path + '/') && nodes.get(p).classList.contains('open'));
+  was.forEach(p => nodes.delete(p));
+  ul.replaceChildren(...items.map(x => item(path + '/' + x.n, x)));
+  if (!items.length) { const n = document.createElement('li'); n.className = 'none'; n.textContent = 'Nothing in here yet'; ul.append(n); }
+  li.classList.add('open');
+  for (const p of was.sort()) if (nodes.has(p)) await fill(p);
+  choose(nodes.has(chosen) ? chosen : path);
+}
+
+/* uploads: one at a time, the phone's Wi-Fi is not faster with more */
+function show(now) {
+  $('up').hidden = false;
+  $('bar').value = total ? (sent + now) / total : 0;
+  $('more').textContent = (busy ? `${count} done, ${queue.length} to go` : `${count} added`) + (old ? `, ${old} were there already` : '') +
+    (skipped ? `, ${skipped} left out (no music)` : '') + (failed.length ? '\nNot sent: ' + failed.join(', ') : '');
+}
+const put = (path, file) => new Promise((ok, no) => {
+  const x = new XMLHttpRequest();
+  x.open('PUT', '/file?' + enc(path)); x.setRequestHeader('X-EriSonic', '1');
+  x.upload.onprogress = e => show(e.loaded);
+  x.onload = () => x.status === 200 ? ok() : no(Object.assign(new Error(x.responseText), {told: 1}));
+  x.onerror = () => no(new Error('no connection'));
+  x.send(file);
+});
+async function work() {
+  if (busy) return;
+  busy = true;
+  const seen = new Map(), touched = new Set();
+  while (queue.length) {
+    const {to, path, file} = queue.shift(), full = to + '/' + path, dir = full.slice(0, full.lastIndexOf('/')), name = full.slice(dir.length + 1);
+    $('what').textContent = path; show(0);
+    if (!seen.has(dir)) seen.set(dir, await list(dir).catch(() => []));
+    if (seen.get(dir).some(x => x.n === name && x.s === file.size)) old++;
+    else for (let n = 0; ; n++) try { await put(full, file); count++; break; }
+      catch (e) { if (e.told || n === 2) { failed.push(path + (e.told ? ` (${e.message})` : '')); break; } await new Promise(r => setTimeout(r, 2000)); }
+    sent += file.size; touched.add(to);
+  }
+  busy = false;
+  $('what').textContent = failed.length ? 'Not everything arrived' : 'Done. The player shows the music when you leave its Wi-Fi page.';
+  show(0);
+  for (const p of touched) await fill(p).catch(() => {});
+}
+function add(to, files) {
+  if (!busy) { total = sent = count = skipped = old = 0; failed = []; }
+  for (const {path, file} of files)
+    if (good.test(path) && !/(^|\/)\./.test(path)) { queue.push({to, path, file}); total += file.size; } else skipped++;
+  if (queue.length) work(); else { $('what').textContent = 'Nothing to add'; show(0); }
+}
+const read = (e, at) => new Promise(r => {
+  if (e.isFile) return e.file(f => r([{path: at + f.name, file: f}]), () => r([]));
+  const rd = e.createReader(), all = [];
+  const go = () => rd.readEntries(async l => { if (!l.length) return r(all); for (const x of l) all.push(...await read(x, at + e.name + '/')); go(); }, () => r(all));
+  go();
+});
+$('files').onclick = () => $('f1').click();
+$('folder').onclick = () => $('f2').click();
+$('f1').onchange = $('f2').onchange = e => { add(chosen, [...e.target.files].map(f => ({path: f.webkitRelativePath || f.name, file: f}))); e.target.value = ''; };
+$('new').onclick = async () => {
+  const n = prompt('Name of the new folder' + (chosen ? ` in ${chosen.slice(1)}` : ''));
+  if (!n?.trim()) return;
+  try { await ask('/mkdir?' + enc(chosen + '/' + n.trim().replaceAll('/', '_')), {method: 'POST'}); await fill(chosen); } catch (e) { fail(e); }
+};
+let mark;
+const target = e => { const r = e.target.closest?.('.row'); return r ? [r.dataset.to, nodes.get(r.dataset.to)?.firstChild] : [chosen, nodes.get(chosen)?.firstChild]; };
+addEventListener('dragover', e => { e.preventDefault(); const r = target(e)[1]; if (mark !== r) { mark?.classList.remove('drop'); mark = r; r?.classList.add('drop'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) { mark?.classList.remove('drop'); mark = null; } });
+addEventListener('drop', async e => {
+  e.preventDefault(); mark?.classList.remove('drop'); mark = null;
+  const to = target(e)[0], es = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), all = [];
+  for (const x of es) all.push(...await read(x, ''));
+  if (es.length) add(to, all);
+});
+addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
+$('tree').append(item('', {n: 'Music', d: 1}, true));
+fill('').catch(fail);
+</script>
+</body>
+</html>
