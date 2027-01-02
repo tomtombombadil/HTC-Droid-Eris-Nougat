@@ -1,0 +1,21 @@
+# eris-bt by itself: quick to build and to test
+name: bluetooth
+on:
+  push:
+    paths: ['rockbox/bt/**', '.github/workflows/bluetooth.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bluetooth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user ffmpeg > /dev/null
+      - run: bash rockbox/bt/build.sh "$RUNNER_TEMP/w" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eris-bt
+          path: ${{ runner.temp }}/out
