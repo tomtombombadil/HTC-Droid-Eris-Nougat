@@ -83,7 +83,7 @@ check(ask("PUT", "/file?/Old/a.mp3", b"new")[0] == 200 and open(D + "/Music/Old/
 check("files 3\n" in state() or wait("files 3\n"), "counted")
 res = []; ts = [threading.Thread(target=lambda i=i: res.append(ask("PUT", "/file?/many/%d.mp3" % i, song[i:])[0])) for i in range(4)]
 [t.start() for t in ts]; [t.join() for t in ts]; check(res == [200] * 4 and all(open(D + "/Music/many/%d.mp3" % i, "rb").read() == song[i:] for i in range(4)), "four at a time")
-k = socket.create_connection(("127.0.0.1", PORT)); k.sendall(b"PUT /file?/cut.mp3 HTTP/1.1\r\nHost: 1.2.3.4\r\nX-EriSonic: 1\r\nContent-Length: 999999\r\n\r\n" + b"x" * 5000)
+k = socket.create_connection(("127.0.0.1", PORT)); k.sendall(b"PUT /file?/cut.mp3 HTTP/1.1\r\nHost: 1.2.3.4\r\nX-EriSonic: 1\r\nCookie: " + COOKIE.encode() + b"\r\nContent-Length: 999999\r\n\r\n" + b"x" * 5000)
 check(wait("busy 0 cut.mp3"), "shows what is on its way"); k.close(); time.sleep(0.7); check(not os.path.exists(D + "/Music/cut.mp3") and not os.listdir(D + "/spare") and "busy" not in state(), "a broken connection leaves nothing behind")
 for u in ("/get?/../secret", "/get?/%2e%2e/secret", "/get?/Old/..%2f..%2fsecret", "/get?../secret", "/list?/..", "/get?/%2e%2e%5csecret", "/get?/.%2e/secret", "/get?/%00"): check(b"secret" != ask("GET", u)[1] and ask("GET", u)[0] in (400, 404), "no way out: " + u)
 check(ask("PUT", "/file?/../out.mp3", b"x")[0] == 400 and ask("POST", "/delete?/../secret")[0] == 400 and os.path.exists(D + "/secret"), "neither for writing")
