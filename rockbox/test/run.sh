@@ -147,4 +147,4 @@ echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
 echo "Wi-Fi: $([ $air = 1 ] && echo good || echo BAD)"
 echo "Bluetooth: $([ $blue = 1 ] && echo good || echo BAD)"
 echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $air = 1 ] && [ $seek = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 60 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $air = 1 ] && [ $seek = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 64 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
