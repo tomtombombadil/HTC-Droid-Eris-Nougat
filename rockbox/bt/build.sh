@@ -9,8 +9,8 @@ tar xJf "$W/sbc.tar.xz" -C "$W/sbc" --strip-components=1
 build() { local out=$1; shift; "$@" -O2 -Wall -Wextra -Wno-sign-compare -Werror -I"$W/sbc" -c -o "$out.1.o" "$HERE/eris-bt.c"; "$@" -O2 -Wall -Wextra -Werror -I"$W/sbc" -c -o "$out.2.o" "$HERE/a2dp.c"
 	for f in sbc sbc_primitives sbc_primitives_armv6 sbc_primitives_neon sbc_primitives_mmx sbc_primitives_sse sbc_primitives_iwmmxt; do "$@" -O2 -w -c -o "$out.$f.o" "$W/sbc/sbc/$f.c"; done
 	"$@" -static -s -pthread -o "$out" "$out".*.o; }
-build "$OUT/eris-bt" arm-linux-gnueabi-gcc -march=armv6 -marm -mfloat-abi=soft &
-build "$W/eris-bt-pc" gcc -g & wait %1; wait %2
+build "$OUT/eris-bt" arm-linux-gnueabi-gcc -march=armv6 -marm -mfloat-abi=soft & a=$!
+build "$W/eris-bt-pc" gcc -g & b=$!; wait $a; wait $b
 arm-linux-gnueabi-readelf -A "$OUT/eris-bt" | grep -E 'Tag_CPU_arch: v[789]|Tag_ABI_VFP_args' && { echo "for a newer processor"; exit 1; }
 cp "$W/sbc/COPYING.LIB" "$OUT/sbc-license.txt"; ls -l "$OUT"
-python3 "$HERE/test.py" "$W/t-pc" "$W/eris-bt-pc" & python3 "$HERE/test.py" "$W/t-arm" qemu-arm -cpu arm1136 "$OUT/eris-bt" & r=0; wait %3 || r=1; wait %4 || r=1; exit $r
+python3 "$HERE/test.py" "$W/t-pc" "$W/eris-bt-pc" & a=$!; python3 "$HERE/test.py" "$W/t-arm" qemu-arm -cpu arm1136 "$OUT/eris-bt" & b=$!; r=0; wait $a || r=1; wait $b || r=1; exit $r
