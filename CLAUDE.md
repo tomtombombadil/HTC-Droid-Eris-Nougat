@@ -126,6 +126,8 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings. Every list has rows of 60 pixels with 24 point text (Tom: 44 was too small, 86 too large); Add Music and Remove Music are in the Music menu. Holding a row
   for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
   with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
+- **Signs in the bar** (Tom): Wi-Fi left of the title, hollow waves until the phone is in a network, then green (never blue, that is Bluetooth); Bluetooth right of it, a hollow oval, blue when on. A tap opens
+  their page. Keep them apart from each other and from the back arrow, for thick fingers. Wi-Fi is off outside of its page, so its sign is hollow there.
 - **The player's clock ran at about half speed on the phone** until `3d576b07`: no high resolution timers, so a 10 ms timer came late and the missed ticks were lost (a hold of 0.5 s
   took 1.25 s, now about 0.6 s). It counts by CLOCK_MONOTONIC now. The stand-in phone can not show this. Waits tuned by feel before that were doubled on purpose.
 - A hold is timed by the touch driver: the player can be busy for a second (loading a cover) and would take a hold for a tap. The rig tests it.
@@ -148,7 +150,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   Joining, sending songs and making folders from a real browser work (Tom). Since `fa4cbd0` the page asks for a 4-digit code shown on the phone: works there, as does deleting; 0.64 to 0.75 MB/s with the speaker connected (`logs/wifi2`). Kernel without ext4, core dumps, swap, PS/2; 43 KB left in the boot partition.
 - The phone's shell has only the commands linked in `boot/player-init`: no `rmdir`, `chmod`, `ifconfig`. Others through `/bin/busybox NAME`. The test rig can not show this.
 - The USB serial line drops during a deep sleep test: open it again afterwards. GitHub allows few questions without a log-in: do not ask for a build every 10 s.
-- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `5533bfb4` (since 2027-01-02), deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `ee7d7267` (since 2027-01-02; install with `logs/session-tools/player-install.ps1`), deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
