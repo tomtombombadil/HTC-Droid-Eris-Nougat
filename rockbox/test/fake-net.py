@@ -16,7 +16,7 @@ os.mkfifo(D + "/ctl"); ctl = os.open(D + "/ctl", os.O_RDWR | os.O_NONBLOCK); log
 saved = os.path.exists(E + "net-saved"); later = []
 def show(state, note="", addr="", files=0, busy=""):
     with open(D + "/state.new", "w") as f:
-        f.write("state %s\naddr %s\nssid %s\nnote %s\nfiles %d\n%snet %s 1 %d -50 Home\nnet 43616665 0 0 -60 Cafe\nnet 4f6666696365 2 0 -70 Office\n" % (state, addr, "Home" if state in ("on", "joining") else "", note, files, busy, H, saved))
+        f.write("state %s\naddr %s\ncode %s\nssid %s\nnote %s\nfiles %d\n%snet %s 1 %d -50 Home\nnet 43616665 0 0 -60 Cafe\nnet 4f6666696365 2 0 -70 Office\n" % (state, addr, "4711", "Home" if state in ("on", "joining") else "", note, files, busy, H, saved))
     os.rename(D + "/state.new", D + "/state")
 def on(s): later.append((time.time() + s, lambda: show("on", addr="192.168.1.23")))
 def song():

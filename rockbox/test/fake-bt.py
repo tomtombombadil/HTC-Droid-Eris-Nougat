@@ -4,11 +4,11 @@ switched off. What it got goes to /tmp/eris/bt.raw, its orders and every gap to 
 import fcntl, os, select, sys, time
 D, KEYS, E = sys.argv[1], sys.argv[2], "/tmp/eris/"
 A = "11:22:33:44:55:66"
-for p in ("ctl", "pcm"):
+for p in ("ctl", "pcm", "buttons"):
     try: os.unlink(D + "/" + p)
     except FileNotFoundError: pass
     os.mkfifo(D + "/" + p)
-ctl, pcm = (os.open(D + "/" + p, os.O_RDWR | os.O_NONBLOCK) for p in ("ctl", "pcm"))
+ctl, pcm, buttons = (os.open(D + "/" + p, os.O_RDWR | os.O_NONBLOCK) for p in ("ctl", "pcm", "buttons"))
 fcntl.fcntl(pcm, 1031, 16384)
 raw, log = open(E + "bt.raw", "ab", 0), open(E + "bt.txt", "a", 1)
 state, music, note, seen, paired = "on", "off", "", False, os.path.exists(KEYS)
@@ -40,6 +40,7 @@ while True:
         if w == "forget": paired = seen = False; os.path.exists(KEYS) and os.unlink(KEYS)
         show()
     for x in [x for x in later if x[0] <= now]: later.remove(x); x[1](); show()
+    if os.path.exists(E + "bt-key"): os.write(buttons, open(E + "bt-key", "rb").read()); os.unlink(E + "bt-key")
     if os.path.exists(E + "bt-gone"): os.unlink(E + "bt-gone"); music = "off"; note = "Disconnected"; show()
     if music not in ("ready", "playing"): continue
     want = int((now - t0 + 0.18) * 44100) * 4 - got if music == "playing" else 16384
