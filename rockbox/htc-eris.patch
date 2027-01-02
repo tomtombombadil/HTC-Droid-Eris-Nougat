@@ -926,10 +926,10 @@ index 0000000..66fd993
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..8d8dbf9
+index 0000000..63767da
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2964 @@
+@@ -0,0 +1,2974 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -3687,6 +3687,15 @@ index 0000000..8d8dbf9
 +        off_since = current_tick;
 +        return;
 +    }
++    if (backlight_hw_state() != 4)      /* the driver cuts the power of the screen 0.5 s after that */
++    {
++        if (backlight_hw_state() == 0)
++            backlight_off();
++        else
++            lcd_sleep();
++        sleep_at = current_tick + HZ;
++        return;
++    }
 +    if (bt.asleep && (bt_out || !bt_stopped()) && TIME_BEFORE(current_tick, off_since + 10 * HZ))
 +        return;
 +    status_save(true);
@@ -3800,7 +3809,8 @@ index 0000000..8d8dbf9
 +        net_tick();
 +        s = top_scr;
 +
-+        if (eris_locked && is_backlight_on(true))
++        /* not is_backlight_on(): with the light always on that stays true, and every call restarts the wait for the real off */
++        if (eris_locked && backlight_hw_state() == 0)
 +            backlight_off();            /* the charger was plugged in or out */
 +        if (fin.speed && !fin.down)     /* the list rolls on and slows down */
 +        {
@@ -3896,10 +3906,10 @@ index 0000000..8d8dbf9
 +}
 diff --git a/apps/eris_ui.h b/apps/eris_ui.h
 new file mode 100644
-index 0000000..d44dfe6
+index 0000000..e22841c
 --- /dev/null
 +++ b/apps/eris_ui.h
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,54 @@
 +/* The music player's own interface for the HTC Droid Eris: eris_ui.c draws, eris_library.c knows the songs. */
 +#ifndef ERIS_UI_H
 +#define ERIS_UI_H
@@ -3918,6 +3928,7 @@ index 0000000..d44dfe6
 +void eris_ui_message(const char *big, const char *small);
 +void eris_usb_drive(void);      /* firmware/target/hosted/hiby/eris/usb-eris.c */
 +int eris_suspend(void);         /* same file */
++int backlight_hw_state(void);   /* backlight-unix.c: 0 lit, 1 dark, 4 dark and switched off */
 +bool eris_splash_runs(void);    /* lcd-linuxfb.c: the start animation has the screen */
 +void eris_splash_end(bool now); /* let it finish, or end it */
 +
@@ -4196,7 +4207,7 @@ index ef7d2ab..265443b 100644
  
      int y = 1;
 diff --git a/firmware/target/hosted/backlight-unix.c b/firmware/target/hosted/backlight-unix.c
-index a1b4194..9ddd49b 100644
+index a1b4194..da009d9 100644
 --- a/firmware/target/hosted/backlight-unix.c
 +++ b/firmware/target/hosted/backlight-unix.c
 @@ -38,6 +38,12 @@ static const char * const sysfs_bl_brightness =
@@ -4212,6 +4223,32 @@ index a1b4194..9ddd49b 100644
  #elif defined(BACKLIGHT_HIBY)
  static const char * const sysfs_bl_brightness =
      "/sys/class/backlight/backlight_pwm0/brightness";
+@@ -56,6 +62,10 @@ static const char * const sysfs_bl_power =
+ 
+ bool backlight_hw_init(void)
+ {
++#ifdef BACKLIGHT_ERIS
++    /* a dark screen has to lose its power and its clocks: they drained the battery in deep sleep */
++    sysfs_set_int("/sys/module/hero_mddi/parameters/panel_power_off", 1);
++#endif
+     backlight_hw_on();
+     backlight_hw_brightness(DEFAULT_BRIGHTNESS_SETTING);
+ #ifdef HAVE_BUTTON_LIGHT
+@@ -69,6 +79,14 @@ bool backlight_hw_init(void)
+ 
+ static int last_bl = -1;
+ 
++#ifdef BACKLIGHT_ERIS
++/* 0 lit, 1 dark, 4 dark and switched off */
++int backlight_hw_state(void)
++{
++    return last_bl;
++}
++#endif
++
+ /* Ref: https://www.kernel.org/doc/html/latest/gpu/backlight.html#c.backlight_properties */
+ #define BACKLIGHT_POWER_ON 0
+ #define BACKLIGHT_POWER_REDUCED 1
 diff --git a/firmware/target/hosted/button-devinput.c b/firmware/target/hosted/button-devinput.c
 index 1c5e2ab..2da227a 100644
 --- a/firmware/target/hosted/button-devinput.c

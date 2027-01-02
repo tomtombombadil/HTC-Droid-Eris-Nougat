@@ -53,6 +53,8 @@ static FILE *my_fopen(const char *path, const char *m)
 		snprintf(p, sizeof(p), DIR "ps/%s", path + 24);
 		path = p;
 	}
+	if (!strcmp(path, "/sys/class/graphics/fb0/blank"))
+		path = DIR "blank";
 	return real(path, m);
 }
 FILE *fopen(const char *path, const char *m) { return my_fopen(path, m); }

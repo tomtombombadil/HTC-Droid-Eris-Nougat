@@ -76,6 +76,13 @@ for i in $(seq 90); do lit || break; sleep 1; done; echo "dark by itself after $
 t=$(date +%s%N); tap 100 75; for i in $(seq 60); do lit && break; sleep 0.05; done; echo "lit $((($(date +%s%N) - t) / 1000000)) ms after the touch"; sleep 2; want lit "touched"; shot 19-touched 0
 [ "$(page)" = "$add" ] && { echo "the touch that lit the screen also pressed a row"; lock=0; }
 tap 100 75; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
+# a locked phone really switches its screen off (4, not only dark = 1), also with the light "always on": it drained the battery in one night
+key 172; tap 100 242; sleep 1
+for i in 1 2 3 4; do
+	tap 100 434; sleep 0.5; shot 61-light-$i 0; key 107; sleep 5; b=$(cat $E/blank); echo "light setting $i, locked: blank $b"
+	[ "$b" = 4 ] || { echo "the screen stayed on in the dark"; lock=0; }
+	key 107; sleep 1.5; want lit "unlocked, light setting $i"
+done
 # deep sleep: never with a cable; without one soon after the lock, and again after a wake-up that no key caused
 echo 'tries 1 slept 1 ret 0 collapsed 1 exit 0 reason 0x8 pin -1' > $E/last
 slept() { stat -c %s $E/slept 2>/dev/null || echo 0; }
