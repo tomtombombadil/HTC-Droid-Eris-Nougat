@@ -2,6 +2,7 @@
  *   GET /                 the page (page.html)          GET /list?PATH        what is in a folder
  *   GET /get?PATH         a file                        PUT /file?PATH        a new file; its folders are made
  *   POST /mkdir?PATH      a new folder                  POST /delete?PATH     a file or a whole folder
+ *   POST /login?CODE      the four digits that the phone shows; the answer is a cookie that everything but the page itself asks for
  * Everything that changes something needs the header X-EriSonic, which pages of other web sites can not send.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -15,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/sendfile.h>
 #include <sys/socket.h>
@@ -35,6 +37,27 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int n_conns, number;
 static char busy_name[100];
 static long long busy_all, busy_got;
+static char code[5], token[33];        /* the digits on the phone, and what a browser gets for them */
+static int wrong;
+static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+
+static void new_code(void)
+{
+	uint32_t r[5];
+	do {
+		if (getrandom(r, sizeof(r), 0) != sizeof(r)) abort();
+	} while (r[0] >= 4294960000u);          /* every code as likely as any other */
+	pthread_mutex_lock(&lock);
+	snprintf(code, sizeof(code), "%04u", (unsigned)(r[0] % 10000));
+	snprintf(token, sizeof(token), "%08x%08x%08x%08x", r[1], r[2], r[3], r[4]);
+	pthread_mutex_unlock(&lock);
+	wrong = 0;
+}
+
+void web_code(char *out)
+{
+	pthread_mutex_lock(&lock); memcpy(out, code, 5); pthread_mutex_unlock(&lock);
+}
 
 int web_busy(int *percent, char *name, int room)
 {
@@ -231,6 +254,34 @@ static const char *header(const char *h, const char *name)
 	return NULL;
 }
 
+/* one try at a time and a second for a wrong one: nobody gets through 10000 codes, and after five wrong ones there is a new one */
+static void login(int s, const char *try)
+{
+	char h[300];
+	pthread_mutex_lock(&gate);
+	if (strlen(try) == 4 && !strcmp(try, code)) {
+		wrong = 0;
+		int n = snprintf(h, sizeof(h), "HTTP/1.1 200 OK\r\nSet-Cookie: erisonic=%s; HttpOnly; SameSite=Strict; Path=/\r\nContent-Length: 2\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nOK", token);
+		if (send(s, h, n, 0) < 0) {}
+		msg("browser let in");
+	} else {
+		sleep(1);
+		if (++wrong >= 5) { new_code(); say(s, 403, "Wrong too often. The phone shows a new code now"); }
+		else say(s, 403, "That is not the code on the phone");
+		msg("wrong code");
+	}
+	pthread_mutex_unlock(&gate);
+}
+
+static int let_in(const char *cookies)
+{
+	char want[50], all[600];
+	if (!cookies) return 0;
+	snprintf(want, sizeof(want), "erisonic=%s", token);
+	snprintf(all, sizeof(all), "%.*s", (int)strcspn(cookies, "\r"), cookies);
+	return strstr(all, want) != NULL;
+}
+
 static void serve(int s)
 {
 	char b[8192], path[2100], verb[8], url[3000], *end = NULL;
@@ -249,10 +300,16 @@ static void serve(int s)
 	if (strlen(url) > 2990) { say(s, 414, "This name is too long"); return; }
 	char *q = strchr(url, '?');
 	if (q) *q++ = 0;
+	if (!strcmp(verb, "GET") && !strcmp(url, "/")) { answer(s, 200, "text/html; charset=utf-8", page, page_end - page); return; }
+	if (!strcmp(verb, "POST") && !strcmp(url, "/login")) {
+		if (!header(b, "X-EriSonic")) say(s, 403, "Only from the page of the phone");
+		else login(s, q ? q : "");
+		return;
+	}
+	if (!let_in(header(b, "Cookie"))) { say(s, 401, "Type the code first"); return; }
 	if (!path_of(q ? q : "", path, 1024)) { say(s, 400, "This name does not work"); return; }
 	if (!strcmp(verb, "GET")) {
-		if (!strcmp(url, "/")) answer(s, 200, "text/html; charset=utf-8", page, page_end - page);
-		else if (!strcmp(url, "/list")) list(s, path);
+		if (!strcmp(url, "/list")) list(s, path);
 		else if (!strcmp(url, "/get")) give(s, path);
 		else say(s, 404, "Nothing here");
 		return;
@@ -311,7 +368,7 @@ int web_start(const char *m, const char *sp, int port)
 	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port) };
 	int s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), on = 1;
 	pthread_t t;
-	music = m; spare = sp;
+	music = m; spare = sp; new_code();
 	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 	return s >= 0 && !bind(s, (void *)&a, sizeof(a)) && !listen(s, 8) && !pthread_create(&t, NULL, door, (void *)(long)s);
 }

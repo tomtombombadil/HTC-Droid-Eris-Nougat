@@ -32,16 +32,27 @@ body.drop #tree{border-radius:10px}
 .row .x{visibility:hidden;border:0;padding:4px 8px;color:var(--red);font-size:14px}
 .row:hover .x,.row:focus-within .x{visibility:visible}
 @media(hover:none){.row .x{visibility:visible}}
+li:not(.open)>ul{display:none}
 .none{color:var(--soft);padding:7px 30px}
 #up{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--line);padding:12px 16px}
 #up div{max-width:788px;margin:0 auto}#up[hidden]{display:none}
 progress{width:100%;height:10px;accent-color:var(--blue)}
 #what{overflow-wrap:anywhere}#more{color:var(--soft);font-size:14px;white-space:pre-line}
+#door{max-width:360px;margin:12vh auto 0;padding:0 16px}#door[hidden],main[hidden]{display:none}#door h1{margin-bottom:20px}
+#digits{display:block;width:100%;margin:10px 0 12px;padding:10px;font:600 32px/1.2 system-ui,sans-serif;letter-spacing:.5em;text-indent:.5em;text-align:center;color:inherit;background:var(--hover);border:1px solid var(--line);border-radius:8px}
+#digits:focus{outline:2px solid var(--blue)}#no{color:var(--red);min-height:1.5em}
 #hint{color:var(--soft);margin-top:18px}
 </style>
 </head>
 <body>
-<main>
+<form id="door" hidden>
+<h1>Eri<b>Sonic</b></h1>
+<label for="digits">Type the 4-digit code that the phone shows</label>
+<input id="digits" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required>
+<button class="main">Open</button>
+<p id="no" role="alert"></p>
+</form>
+<main hidden>
 <h1>Eri<b>Sonic</b></h1>
 <p id="free">&nbsp;</p>
 <div class="bar">
@@ -62,8 +73,10 @@ const icon = d => `<svg class="i" width="20" height="20" viewBox="0 0 20 20" fil
 let chosen = '', queue = [], busy = false, total = 0, sent = 0, count = 0, skipped = 0, old = 0, failed = [];
 const nodes = new Map();        // folder path > its element
 
+function door() { if (!$("door").hidden) return; $("door").hidden = false; document.querySelector("main").hidden = true; $("digits").value = ""; $("digits").focus(); }
 async function ask(url, o) {
   const r = await fetch(url, o && {...o, headers: {'X-EriSonic': '1'}});
+  if (r.status === 401) { door(); throw Object.assign(new Error("locked"), {locked: 1}); }
   if (!r.ok) throw new Error(await r.text());
   return r;
 }
@@ -72,7 +85,7 @@ const list = async p => {
   $('free').textContent = size(j.free) + ' free on the card';
   return j.items.sort((a, b) => (b.d || 0) - (a.d || 0) || a.n.localeCompare(b.n, undefined, {numeric: true}));
 };
-const fail = e => alert(e instanceof TypeError ? 'The phone does not answer. Is its Wi-Fi page still open?' : e.message);
+const fail = e => e.locked || alert(e instanceof TypeError ? 'The phone does not answer. Is its Wi-Fi page still open?' : e.message);
 
 function choose(p) {
   chosen = p;
@@ -98,7 +111,7 @@ function item(path, x, root) {
   if (!root) row.querySelector('.x').onclick = async e => {
     e.stopPropagation();
     if (!confirm(`Delete "${x.n}"${x.d ? ' and everything in it' : ''} from the phone?`)) return;
-    try { await ask('/delete?' + enc(path), {method: 'POST'}); } catch (e) { fail(e); }
+    try { await ask("/delete?" + enc(path), {method: "POST"}); li.remove(); } catch (e) { fail(e); }
     const up = path.slice(0, path.lastIndexOf('/'));
     if ((chosen + '/').startsWith(path + '/')) choose(up);
     fill(up).catch(fail);
@@ -106,9 +119,10 @@ function item(path, x, root) {
   return li;
 }
 async function fill(path) {
-  const li = nodes.get(path);
+  if (!nodes.has(path)) return;
+  const items = await list(path), li = nodes.get(path);       // looked up afterwards: it may be a new one by now
   if (!li) return;
-  const items = await list(path), ul = li.lastChild, was = [...nodes.keys()].filter(p => p.startsWith(path + '/') && nodes.get(p).classList.contains('open'));
+  const ul = li.lastChild, was = [...nodes.keys()].filter(p => p.startsWith(path + '/') && nodes.get(p).classList.contains('open'));
   was.forEach(p => nodes.delete(p));
   ul.replaceChildren(...items.map(x => item(path + '/' + x.n, x)));
   if (!items.length) { const n = document.createElement('li'); n.className = 'none'; n.textContent = 'Nothing in here yet'; ul.append(n); }
@@ -128,7 +142,7 @@ const put = (path, file) => new Promise((ok, no) => {
   const x = new XMLHttpRequest();
   x.open('PUT', '/file?' + enc(path)); x.setRequestHeader('X-EriSonic', '1');
   x.upload.onprogress = e => show(e.loaded);
-  x.onload = () => x.status === 200 ? ok() : no(Object.assign(new Error(x.responseText), {told: 1}));
+  x.onload = () => x.status === 200 ? ok() : (x.status === 401 && door(), no(Object.assign(new Error(x.responseText), {told: 1})));
   x.onerror = () => no(new Error('no connection'));
   x.send(file);
 });
@@ -181,8 +195,21 @@ addEventListener('drop', async e => {
   if (es.length) add(to, all);
 });
 addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
-$('tree').append(item('', {n: 'Music', d: 1}, true));
-fill('').catch(fail);
+$("tree").append(item("", {n: "Music", d: 1}, true));
+const open = () => fill("").then(() => { $("door").hidden = true; document.querySelector("main").hidden = false; });
+$("door").onsubmit = async e => {
+  e.preventDefault(); $("no").textContent = "";
+  try {
+    const r = await fetch("/login?" + $("digits").value, {method: "POST", headers: {"X-EriSonic": "1"}});
+    if (r.ok) return await open();
+    $("no").textContent = await r.text();
+  } catch { $("no").textContent = "The phone does not answer. Is its Wi-Fi page still open?"; }
+  $("digits").select();
+};
+$("digits").oninput = e => { e.target.value = e.target.value.replace(/\D/g, ""); if (e.target.value.length === 4) $("door").requestSubmit(); };
+// what the phone itself removed meanwhile
+addEventListener("focus", () => { if (!busy && $("door").hidden) fill("").catch(() => {}); });
+open().catch(fail);
 </script>
 </body>
 </html>

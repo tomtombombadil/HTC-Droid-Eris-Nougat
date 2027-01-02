@@ -9,7 +9,7 @@ leasefail|nak) exit;;
 esac
 nap() { $B usleep 100000; }
 runs() { [ -r $R/$1.pid ] && kill -0 "$(cat $R/$1.pid)" 2>/dev/null; }
-failed() { echo "$1"; printf 'state failed\naddr \nssid \nnote %s\nfiles 0\n' "$1" > $R/state; rm -rf /tmp/net.lock; exit 1; }
+failed() { echo "$1"; printf 'state failed\naddr \ncode \nssid \nnote %s\nfiles 0\n' "$1" > $R/state; rm -rf /tmp/net.lock; exit 1; }
 mkdir -p $R
 i=0; while ! mkdir /tmp/net.lock 2>/dev/null && [ $i -lt 100 ]; do nap; i=$((i + 1)); done
 echo "$1 at $(cut -d' ' -f1 /proc/uptime) s"

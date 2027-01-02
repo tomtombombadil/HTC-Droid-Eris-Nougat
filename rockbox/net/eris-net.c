@@ -5,7 +5,7 @@
  *
  * FOLDER/ctl takes orders, one in a line: scan | join HEXNAME [PASSWORD] | forget HEXNAME | quit
  * FOLDER/state says how things are:
- *   state starting|idle|scanning|joining|on|failed      addr ADDRESS      ssid NAME      note TEXT
+ *   state starting|idle|scanning|joining|on|failed      addr ADDRESS      code DIGITS      ssid NAME      note TEXT
  *   files N (received since the start)                  busy PERCENT NAME
  *   net HEXNAME KIND SAVED STRENGTH NAME                KIND: 0 open, 1 password, 2 we can not join it
  *
@@ -88,9 +88,11 @@ static const char *name_of(const char *hex)
 static void show(void)
 {
 	static char was[6000];
+	char code[5];
+	web_code(code);
 	char b[sizeof(was)], a[220], c[220];
 	const char *st = ask < 0 ? now() - started > 15 ? "failed" : "starting" : connected && addr[0] ? "on" : joining[0] || connected ? "joining" : scanning && !n_nets ? "scanning" : "idle";
-	int n = snprintf(b, sizeof(b), "state %s\naddr %s\nssid %s\nnote %s\nfiles %d\n", st, addr, name_of(connected ? ssid : joining), note, web_files), pct;
+	int n = snprintf(b, sizeof(b), "state %s\naddr %s\ncode %s\nssid %s\nnote %s\nfiles %d\n", st, addr, code, name_of(connected ? ssid : joining), note, web_files), pct;
 	char what[100];
 	if (web_busy(&pct, what, sizeof(what)))
 		n += snprintf(b + n, sizeof(b) - n, "busy %d %s\n", pct, what);

@@ -48,9 +48,11 @@ def wait(t, secs=6):
     return False
 def order(s):
     with open(D + "/net/ctl", "w") as f: f.write(s + "\n")
-def ask(verb, url, body=None, head=(), mark=True, host="127.0.0.1"):
-    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30); h = {"Host": host, **({"X-EriSonic": "1"} if mark else {}), **dict(head)}
-    try: c.request(verb, url, body, h); r = c.getresponse(); return r.status, r.read()
+COOKIE = ""
+def code(): return [l for l in state().splitlines() if l.startswith("code ")][0][5:]
+def ask(verb, url, body=None, head=(), mark=True, host="127.0.0.1", key=True):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30); h = {"Host": host, **({"X-EriSonic": "1"} if mark else {}), **({"Cookie": "a=b; " + COOKIE} if key else {}), **dict(head)}
+    try: c.request(verb, url, body, h); r = c.getresponse(); ask.cookie = r.getheader("Set-Cookie"); return r.status, r.read()
     except OSError as e: return 0, repr(e).encode()
     finally: c.close()
 
@@ -61,10 +63,16 @@ check(wait("net " + N), "sees the networks"); s = state()
 check(s.count("\nnet ") == 3 and "net %s 1 0 -45 Näbe\"rs" % N in s and "0 0 -40 Cafe" in s and "2 0 -50 Office" in s, "each once, strongest signal, names and kinds right")
 order("join %s short" % N); check(wait("note A password has"), "too short a password"); check(not w.nets, "nothing left of it")
 order("join %s wrong-pass" % N); check(wait("note Wrong password") and wait("state idle"), "wrong password"); check(not w.nets, "nothing left of it")
-order("join %s right-pass!" % N); check(wait("state on") and "addr 127.0.0.1\nssid Näbe\"rs\n" in state() and w.saved > 0, "joined and saved"); check(wait("net %s 1 1" % N), "known now")
+order("join %s right-pass!" % N); check(wait("state on") and "addr 127.0.0.1\ncode %s\nssid Näbe\"rs\n" % code() in state() and w.saved > 0, "joined and saved"); check(wait("net %s 1 1" % N), "known now")
 w.on = None; w.tell("CTRL-EVENT-DISCONNECTED bssid=x reason=3", 0); check(wait("state joining"), "connection lost"); w.on = w.nets[max(w.nets)]; w.tell("CTRL-EVENT-CONNECTED - x"); check(wait("state on"), "and back")
 
 st, b = ask("GET", "/"); check(st == 200 and b.startswith(b"<!DOCTYPE html>") and b.rstrip().endswith(b"</html>"), "the page")
+check(ask("GET", "/list?")[0] == 401 and ask("PUT", "/file?/x.mp3", b"x")[0] == 401 and ask("GET", "/get?/Old/a.mp3")[0] == 401 and ask("POST", "/delete?/Old")[0] == 401 and os.path.isdir(D + "/Music/Old"), "nothing without the code")
+c0 = code(); check(len(c0) == 4 and c0.isdigit(), "a code of four digits"); no = "%04d" % ((int(c0) + 1) % 10000); t = time.time()
+check(all(ask("POST", "/login?" + x)[0] == 403 for x in (no, "", c0 + "0", c0[:3])) and time.time() - t > 3.9 and ask("GET", "/list?")[0] == 401, "wrong codes: no, and slowly")
+check(ask("POST", "/login?" + c0, mark=False)[0] == 403, "not for other web sites"); check(ask("POST", "/login?" + no)[0] == 403, "five times wrong"); time.sleep(0.7); check(ask("POST", "/login?" + c0)[0] == (200 if code() == c0 else 403), "the old code is over")
+check(ask("POST", "/login?" + code())[0] == 200 and "HttpOnly; SameSite=Strict" in ask.cookie, "the right code"); COOKIE = ask.cookie.split(";")[0]
+check(ask("GET", "/list?", head={"Cookie": "erisonic="})[0] == 401, "an empty cookie is none")
 st, b = ask("GET", "/list?"); check(st == 200 and json.loads(b)["items"] == [{"n": "Old", "d": 1}] and json.loads(b)["free"] > 0, "the list")
 song = os.urandom(3_000_001); name = "Björk/Début #1/01 100% \"live\"? & more.mp3"; url = "/file?/" + quote(name)
 st, b = ask("PUT", url, song); real = D + "/Music/Björk/Début #1/01 100% _live__ & more.mp3"
