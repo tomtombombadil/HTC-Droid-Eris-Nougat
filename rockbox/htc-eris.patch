@@ -922,7 +922,7 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..c3ca7d7
+index 0000000..ff6a631
 --- /dev/null
 +++ b/apps/eris_ui.c
 @@ -0,0 +1,2009 @@
@@ -2669,7 +2669,7 @@ index 0000000..c3ca7d7
 +
 +static void lock(bool on)
 +{
-+    sleep_at = current_tick + 3 * HZ;
++    sleep_at = current_tick + 6 * HZ;
 +    eris_locked = on;
 +    backlight_on_ignore(on, 0);
 +    if (on)
@@ -2745,7 +2745,7 @@ index 0000000..c3ca7d7
 +
 +    if (lit || playing() || power_input_present() || failed > 20)
 +    {
-+        sleep_at = current_tick + (eris_locked ? 3 : 60) * HZ;   /* a touch wakes the screen only until then */
++        sleep_at = current_tick + (eris_locked ? 6 : 60) * HZ;   /* a touch wakes the screen only until then */
 +        return;
 +    }
 +    if (TIME_BEFORE(current_tick, sleep_at))
@@ -2754,7 +2754,7 @@ index 0000000..c3ca7d7
 +    int r = eris_suspend();
 +    if (r == 2)                         /* the power key: its tap is often over before anybody could see it */
 +    {
-+        woke_until = current_tick + HZ;
++        woke_until = current_tick + 2 * HZ;
 +        lock(false);
 +        printf("the power key ended the sleep\n");
 +    }
@@ -2764,8 +2764,8 @@ index 0000000..c3ca7d7
 +    if (r >= 0)
 +        reset_poweroff_timer();
 +    if (r > 0)
-+        soon = current_tick + HZ;
-+    sleep_at = current_tick + (r < 0 ? 5 : r > 0 && !eris_locked ? 60 : 1) * HZ;
++        soon = current_tick + 2 * HZ;
++    sleep_at = current_tick + (r < 0 ? 10 : r > 0 && !eris_locked ? 60 : 2) * HZ;
 +}
 +
 +/* load one cover that the screen wants; true if there was one */
@@ -2915,12 +2915,12 @@ index 0000000..c3ca7d7
 +            {
 +                lock(false);
 +                swallow = true;
-+                soon = current_tick + HZ;
++                soon = current_tick + 2 * HZ;
 +            }
 +            continue;
 +        }
 +        if (!lit)
-+            soon = current_tick + HZ;
++            soon = current_tick + 2 * HZ;
 +        /* a key that only lights the screen; volume and play work in the dark */
 +        if (!lit && !(b & BUTTON_REL))
 +            swallow = !(b & (BUTTON_VOL_UP | BUTTON_VOL_DOWN | BUTTON_PLAY));
@@ -3827,6 +3827,38 @@ index 0000000..6914499
 +    power = strstr(buf, "pin 20 ");     /* GPIO 20 is the power key */
 +    return reason & 4 ? power ? 2 : 1 : 0;      /* SMSM_WKUP_REASON_GPIO */
 +}
+diff --git a/firmware/target/hosted/kernel-unix.c b/firmware/target/hosted/kernel-unix.c
+index 6b9dde1..3484000 100644
+--- a/firmware/target/hosted/kernel-unix.c
++++ b/firmware/target/hosted/kernel-unix.c
+@@ -44,7 +44,27 @@ static pthread_mutex_t wfi_mtx = PTHREAD_MUTEX_INITIALIZER;
+ void timer_signal(union sigval arg)
+ {
+     (void)arg;
++#ifdef HTC_ERIS
++    /* The phone's kernel has no high resolution timers: a timer of one jiffy comes late and the ticks it missed are
++     * lost, so that all times of the player were about twice as long. Count them by the clock. That clock stands still
++     * while the phone sleeps; after any other long gap it does not try to catch up. */
++    static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
++    static long long next;
++    const long long tick = 1000000000LL / HZ;
++    struct timespec t;
++
++    if (pthread_mutex_trylock(&mtx))
++        return;                 /* the one before is still at it: the next one counts this tick */
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    long long t_ns = t.tv_sec * 1000000000LL + t.tv_nsec;
++    if (!next || t_ns - next > 50 * tick)
++        next = t_ns;
++    for (; next <= t_ns; next += tick)
++        call_tick_tasks();
++    pthread_mutex_unlock(&mtx);
++#else
+     call_tick_tasks();
++#endif
+     interrupt();
+ }
+ 
 diff --git a/firmware/target/hosted/lcd-linuxfb.c b/firmware/target/hosted/lcd-linuxfb.c
 index 63661a1..93d4837 100644
 --- a/firmware/target/hosted/lcd-linuxfb.c
