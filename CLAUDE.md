@@ -143,7 +143,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings in tall rows; Add Music and Remove Music are in the Music menu. Holding a row
   for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
   with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
-- **On the phone since 2027-01-01 18:59:** `eris-player-boot.img` and player of `81def97d`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **On the phone since 2027-01-01 19:30:** `eris-player-boot.img` of `81def97d`, player of `47ca095b`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
