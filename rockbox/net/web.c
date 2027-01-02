@@ -124,7 +124,7 @@ static void list(int s, const char *path)
 	FILE *f = d ? open_memstream(&b, &n) : NULL;
 	if (!f) { if (d) closedir(d); say(s, 404, "That folder is gone"); return; }
 	if (statvfs(path, &v)) memset(&v, 0, sizeof(v));
-	fprintf(f, "{\"free\":%lld,\"items\":[", (long long)v.f_bavail * v.f_frsize);
+	fprintf(f, "{\"free\":%lld,\"items\":[", (long long)v.f_bavail * (long long)v.f_frsize);
 	while ((e = readdir(d))) {
 		if (e->d_name[0] == '.' || fstatat(dirfd(d), e->d_name, &st, 0))
 			continue;
@@ -165,7 +165,7 @@ static void take(int s, char *path, long long all, const char *first, int have)
 	pthread_mutex_unlock(&lock);
 	if (!b || !path[strlen(music)]) { free(b); say(s, 400, "No name"); return; }
 	if (!stat(path, &st) && S_ISDIR(st.st_mode)) { free(b); say(s, 409, "There is a folder with this name"); return; }
-	if (statvfs(music, &v) || (long long)v.f_bavail * v.f_frsize < all + (8 << 20)) { free(b); say(s, 507, "The card is full"); return; }
+	if (statvfs(music, &v) || (long long)v.f_bavail * (long long)v.f_frsize < all + (8 << 20)) { free(b); say(s, 507, "The card is full"); return; }
 	int f = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
 	if (f < 0) { free(b); say(s, 500, strerror(errno)); return; }
 	while (1) {
