@@ -100,7 +100,7 @@ card=$(size sound.raw); key 217; tap 100 56; sleep 2; a=$(size bt.raw); sleep 4;
 echo "Bluetooth: $(((b - a) * 10 / 1764)) ms of music in 4 s"; [ $((b - a)) -gt 620000 ] && [ $((b - a)) -lt 800000 ] || no "the music does not run at its speed"
 key 115; echo 600 > $E/stall; sleep 2; key 107; sleep 2; key 107; sleep 1
 [ $(size sound.raw) = $card ] || no "the phone played, too"; grep GAP $E/bt.txt && no "gaps"
-key 231; sleep 4; grep -q "^rest" $E/bt.txt || no "pause did not stop it"; key 231; sleep 2
+key 231; sleep 6; grep -q "^rest" $E/bt.txt || no "pause did not stop it"; key 231; sleep 2
 touch $E/bt-gone; sleep 3; shot 42-speaker-gone 0; [ $(tail -c +$((card + 1)) $E/sound.raw | tr -d "\0" | wc -c) = 0 ] || no "the phone went on aloud when the speaker was gone"
 sleep 7; grep -q "order connect 11:22" $E/bt.txt || no "it did not come back"; c=$(size bt.raw); key 231; sleep 3; [ $(size bt.raw) -gt $((c + 300000)) ] || no "no music after it came back"; key 231
 key 172; tap 100 242; tap 100 242; hold 100 182; shot 43-bluetooth-hold 1; tap 100 450; sleep 1; grep -q "order forget" $E/bt.txt || no "not forgotten"

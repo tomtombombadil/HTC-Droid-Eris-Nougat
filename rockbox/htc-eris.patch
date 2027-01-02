@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..53afa18
+index 0000000..49d8fd1
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2532 @@
+@@ -0,0 +1,2546 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -1526,9 +1526,15 @@ index 0000000..53afa18
 +{
 +    bool want = bt_now.music >= BT_READY && !pcm_eris_broken;
 +    const struct bt_dev *d = bt_find(bt_now.music_addr);
++    static long gone;           /* since when the speaker is */
 +
 +    if (want == bt_out)
++    {
++        if (gone)               /* back at once */
++            pcm_eris_drop = false;
++        gone = 0;
 +        return;
++    }
 +    if (want)
 +    {
 +        global_settings.play_frequency = SAMPR_44;      /* what eris-bt takes */
@@ -1546,8 +1552,16 @@ index 0000000..53afa18
 +    }
 +    else
 +    {
-+        if (playing())          /* as when headphones are pulled out: never on through the speaker */
-+            audio_pause();
++        if (!gone)
++        {
++            if (playing())      /* as when headphones are pulled out: never on through the speaker. That fades out, for nobody */
++                audio_pause();
++            pcm_eris_drop = true;
++            gone = current_tick | 1;
++        }
++        if (TIME_BEFORE(current_tick, gone + HZ))
++            return;
++        gone = 0;
 +        pcm_eris_route(NULL);
 +        global_settings.play_frequency = 0;
 +        bt_out = false;
@@ -3254,7 +3268,7 @@ index 0000000..53afa18
 +        off_since = current_tick;
 +        return;
 +    }
-+    if (bt.asleep && !bt_stopped() && TIME_BEFORE(current_tick, off_since + 10 * HZ))
++    if (bt.asleep && (bt_out || !bt_stopped()) && TIME_BEFORE(current_tick, off_since + 10 * HZ))
 +        return;
 +    status_save(true);
 +    int r = eris_suspend();
@@ -4788,7 +4802,7 @@ index 63661a1..93d4837 100644
  #ifdef HAVE_LCD_ENABLE
      if (lcd_active())
 diff --git a/firmware/target/hosted/pcm-alsa.c b/firmware/target/hosted/pcm-alsa.c
-index 10b379b..7dbca17 100644
+index 10b379b..c1fb3e5 100644
 --- a/firmware/target/hosted/pcm-alsa.c
 +++ b/firmware/target/hosted/pcm-alsa.c
 @@ -56,7 +56,14 @@
@@ -4829,7 +4843,7 @@ index 10b379b..7dbca17 100644
          period_size = MIX_FRAME_SAMPLES;
      }
  
-@@ -381,13 +394,61 @@ static bool copy_frames(bool first)
+@@ -381,13 +394,67 @@ static bool copy_frames(bool first)
      return true;
  }
  
@@ -4842,6 +4856,7 @@ index 10b379b..7dbca17 100644
 +static volatile int bt_gain = 65536;    /* of 65536 */
 +static int bt_gain_now;
 +volatile bool pcm_eris_broken;          /* nobody reads the pipe any more */
++volatile bool pcm_eris_drop;            /* nobody is to hear this: the rest of a song that fades out after the speaker is gone */
 +
 +/* fills the pipe; false when there is nothing more to play */
 +static bool feed_bt(void)
@@ -4862,6 +4877,11 @@ index 10b379b..7dbca17 100644
 +            bt_gain_now = want;
 +            bt_at = 0;
 +            bt_left = n * 4;
++        }
++        if (pcm_eris_drop)
++        {
++            bt_left = 0;
++            break;              /* one piece at a time: about as fast as it would play */
 +        }
 +        ssize_t w = write(bt_fd, (char *)frames + bt_at, bt_left);
 +        if (w <= 0)
@@ -4891,7 +4911,7 @@ index 10b379b..7dbca17 100644
  
      if (!handle) return;
  
-@@ -497,6 +558,51 @@ abort:
+@@ -497,6 +564,51 @@ abort:
      pthread_mutex_unlock(&pcm_mtx);
  }
  
@@ -4943,7 +4963,7 @@ index 10b379b..7dbca17 100644
  static void close_hwdev(void)
  {
      logf("closedev (%p)", handle);
-@@ -523,9 +629,11 @@ static void close_hwdev(void)
+@@ -523,9 +635,11 @@ static void close_hwdev(void)
  
  static void alsadev_cleanup(void)
  {
@@ -4956,7 +4976,7 @@ index 10b379b..7dbca17 100644
  }
  
  static void open_hwdev(const char *device, snd_pcm_stream_t mode)
-@@ -555,8 +663,19 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -555,8 +669,19 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
      pthread_mutexattr_t attr;
      pthread_mutexattr_init(&attr);
      pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
@@ -4976,7 +4996,7 @@ index 10b379b..7dbca17 100644
      /* assign alternative stack for the signal handlers */
      stack_t ss = {
          .ss_sp = signal_stack,
-@@ -585,6 +704,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
+@@ -585,6 +710,7 @@ static void open_hwdev(const char *device, snd_pcm_stream_t mode)
      {
          panicf("Unable to install alternative signal stack: %s", strerror(err));
      }
@@ -4984,7 +5004,7 @@ index 10b379b..7dbca17 100644
  
  #ifdef HAVE_RECORDING
      current_alsa_mode = mode;
-@@ -631,6 +751,9 @@ static void sink_set_freq_nolock(uint16_t freq)
+@@ -631,6 +757,9 @@ static void sink_set_freq_nolock(uint16_t freq)
          audiohw_mute(true);
  #endif
          snd_pcm_drop(handle);
@@ -4994,7 +5014,7 @@ index 10b379b..7dbca17 100644
  
          set_hwparams(handle, sampr); // FIXME: check return code?
          set_swparams(handle); // FIXME: check return code?
-@@ -650,7 +773,7 @@ static void sink_set_freq(uint16_t freq)
+@@ -650,7 +779,7 @@ static void sink_set_freq(uint16_t freq)
      sink_unlock();
  }
  
@@ -5003,7 +5023,7 @@ index 10b379b..7dbca17 100644
  {
      logf("PCM DMA stop (%d)", snd_pcm_state(handle));
  
-@@ -663,7 +786,7 @@ static void sink_dma_stop(void)
+@@ -663,7 +792,7 @@ static void sink_dma_stop(void)
  #endif
  }
  
@@ -5012,7 +5032,7 @@ index 10b379b..7dbca17 100644
  {
      logf("PCM DMA start (%p %d)", addr, size);
  
-@@ -731,6 +854,10 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -731,6 +860,10 @@ static void sink_dma_start(const void *addr, size_t size)
                              break;
                          }
                      }
@@ -5023,7 +5043,7 @@ index 10b379b..7dbca17 100644
                  }
  #endif
                  err = snd_pcm_start(handle);
-@@ -751,6 +878,39 @@ static void sink_dma_start(const void *addr, size_t size)
+@@ -751,6 +884,39 @@ static void sink_dma_start(const void *addr, size_t size)
      }
  }
  
@@ -5063,7 +5083,7 @@ index 10b379b..7dbca17 100644
  static void sink_dma_postinit(void)
  {
      audiohw_postinit();
-@@ -760,6 +920,41 @@ static void sink_dma_postinit(void)
+@@ -760,6 +926,41 @@ static void sink_dma_postinit(void)
  #endif
  }
  
@@ -5086,7 +5106,7 @@ index 10b379b..7dbca17 100644
 +    bt_left = 0;
 +    bt_gain_now = 0;
 +    bt_runs = run && fd >= 0;
-+    pcm_eris_broken = false;
++    pcm_eris_broken = pcm_eris_drop = false;
 +    if (run && fd < 0)
 +        dma_start(pcm_data, pcm_size);
 +    if (run)
@@ -5106,7 +5126,7 @@ index 10b379b..7dbca17 100644
  {
      return real_sample_rate;
 diff --git a/firmware/target/hosted/pcm-alsa.h b/firmware/target/hosted/pcm-alsa.h
-index 3fa6ffe..a915bbc 100644
+index 3fa6ffe..0917fb8 100644
 --- a/firmware/target/hosted/pcm-alsa.h
 +++ b/firmware/target/hosted/pcm-alsa.h
 @@ -39,4 +39,11 @@ void pcm_alsa_set_capture_device(const char *device);
@@ -5117,7 +5137,7 @@ index 3fa6ffe..a915bbc 100644
 +#include <stdbool.h>
 +bool pcm_eris_route(const char *pipe);
 +void pcm_eris_volume(int db);
-+extern volatile bool pcm_eris_broken;
++extern volatile bool pcm_eris_broken, pcm_eris_drop;
 +#endif
 +
  #endif /* __PCM_ALSA_RB_H__ */
