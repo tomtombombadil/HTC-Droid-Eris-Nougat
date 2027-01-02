@@ -206,7 +206,7 @@ static void start(int i)
 	memcpy(nm, name, sizeof(name)); memcpy(nm + 249, name, sizeof(name));
 	load_keys();
 	cmd8(SET_IO, 3);                /* no display, no keys: pairing asks nothing */
-	cmd8(SET_SSP, 1);
+	cmd8(SET_SSP, getenv("ERIS_BT_SSP") ? atoi(getenv("ERIS_BT_SSP")) : 1);
 	cmd8(SET_BONDABLE, 1);
 	cmd(SET_CLASS, idx, cls, 2);
 	cmd(SET_NAME, idx, nm, 260);

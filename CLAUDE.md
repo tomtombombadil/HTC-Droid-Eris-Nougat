@@ -147,11 +147,15 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   took 1.25 s, now about 0.6 s). It counts by CLOCK_MONOTONIC now. The stand-in phone can not show this. Waits tuned by feel before that were doubled on purpose.
 - A hold is timed by the touch driver: the player can be busy for a second (loading a cover) and would take a hold for a tap. The rig tests it.
 - A sleep 28 s after the start fails with -110 (the modem does not report RUN yet); at 148 s it works. The player tries again after 10 s. It never sleeps with the cable in.
-- **Bluetooth chip works** (2027-01-01, patches 21 and 22, `b592577f`, `logs/bt1`, `logs/bt2`): TI BRF6350 on UART1DM, driver `hci_ll`, reports version 5.3.53, Bluetooth 2.1. Its init script is
-  HTC's `brf6350.bin` from MR6 (raw HCI commands; here with the heads of a TI .bts file) as `eris-player/firmware/ti-connectivity/TIInit_5.3.53.bts` on the SD card. Never commit it.
+- **Bluetooth chip works** (2027-01-01, patches 21 and 22, `b592577f`, `logs/bt1`, `logs/bt2`): TI BRF6350 on UART1DM, driver `hci_ll`, reports version 5.3.53, Bluetooth 2.1. Start file:
+  `eris-player/firmware/ti-connectivity/TIInit_5.3.53.bts` on the SD card, 49 bytes, our own (made by `rockbox/bt/build.sh`): only switches the chip's sleep mode off.
+  **HTC's script (`brf6350.bin`) makes the chip die** at the first use of the cipher (pairing, seen 5 times, `logs/bt3`, `logs/bt4`). Not the line speed, sleep mode or serial port: its registers were idle and empty.
+  Without the script it works. Which part of it is to blame was not tried. Unbinding a dead chip can hang the shell for good: restart the phone.
   Off at the start: `echo 0 > /sys/module/hci_uart/parameters/ti_off; echo serial0-0 > /sys/bus/serial/drivers/hci-ti/bind`; `unbind` switches it off. 921600 baud; `ti_speed` tries others.
 - **`eris-bt`** (`rockbox/bt/`, own code instead of BlueZ): searches, pairs, sends music (A2DP, SBC). Commands through `/tmp/bt/ctl`, result in `/tmp/bt/state`, samples into `/tmp/bt/pcm`.
-  Searching works on the phone. Pairing and music are proven with pretended headphones only (workflow `bluetooth`, one minute). Not in the player yet.
+  **Proven on the phone with a real speaker** (2027-01-01 21:39, `b6eead94`, `logs/bt4`): pairing (PIN 0000 and the modern way), encryption, music at 327 kbit/s heard by Tom, about 15 % CPU,
+  reconnecting with the saved key in under a second. `ERIS_BT_SSP=0` forces the PIN way. Not in the player yet. The speaker opens the channel for its buttons (AVRCP, PSM 0x17); we refuse it so far.
+  Tools: `logs/session-tools/bt-trace.ps1` (all traffic with the chip), `eris-put.ps1` (files over serial). Patch 23 gives the test kernel `/dev/mem`.
 - **On the phone since 2027-01-01 19:50:** `eris-player-boot.img` of `81def97d`, player of `86917c3d`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
