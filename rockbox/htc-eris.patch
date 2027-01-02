@@ -926,10 +926,10 @@ index 0000000..66fd993
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..63767da
+index 0000000..a561293
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2974 @@
+@@ -0,0 +1,2975 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -3803,7 +3803,8 @@ index 0000000..63767da
 +    while (1)
 +    {
 +        struct scr *s = top_scr;
-+        bool lit = !eris_locked && is_backlight_on(true);
++        /* the screen itself, not is_backlight_on(): "always on" is true before the screen is awake, and drawing then is lost */
++        bool lit = !eris_locked && backlight_hw_state() == 0;
 +
 +        bt_tick(lit);
 +        net_tick();
