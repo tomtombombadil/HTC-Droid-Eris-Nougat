@@ -126,10 +126,15 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings. Every list has rows of 60 pixels with 24 point text (Tom: 44 was too small, 86 too large); Add Music and Remove Music are in the Music menu. Holding a row
   for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
   with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
-- **Search and volume limit** (branch `search`, player `e884dd72`, stand-in phone only, **not tried yet** on the phone): the Search key opens a keyboard, the best two matches show while typing, "Show" lists all.
+- **Search and volume limit** (branch `search`, player `e884dd72`, the keyboard was seen on the phone, the rest not tried yet): the Search key opens a keyboard, the best two matches show while typing, "Show" lists all.
   Accents and apostrophes do not matter; every typed word has to fit, one of them in the name itself. `lib_version()` tells when song numbers changed. Settings > Volume limit: 90 to 50 %, for the speaker,
   headphones and Bluetooth alike.
-- **Battery test** started 2027-01-02 00:36 at 99 %, cable out, Bluetooth and Wi-Fi off (`logs/drain3`). Release draft `v1.0-beta1` (player `ee7d7267`) waits for its result.
+- **Battery test, night of 2027-01-02** (`logs/drain3`): 99 to 33 % in 5 h 05 min, 13 % an hour, dead even. It did sleep: 67 deep sleeps of 1.5 to 23 minutes, all fine; the modem ends one at nearly every lost percent
+  (`SET_BATT_DELTA(1)`, `hero_battery.delta`). Tom wants one sleep, not 67: still to do, needs a kernel. Not the cause: the radio is off (`AT+CFUN?` answers 0, `smd_tty.enable=1` opens /dev/smd0), no sound was running.
+  **Found:** the screen never switched off in the dark (fb0/blank stayed 1, `panel_on 1`), because with the light "Always on" the locked player restarted the wait for it at every look; and `hero_mddi.panel_power_off=0`
+  on the command line. Panel, MDP and PMDH clocks stayed on. Fixed in the player (`6e1a954`, on the phone as `4f3b7c2b`, branch `search`): blank 4 and the panel's power cut before every sleep, the player sets
+  `panel_power_off=1` itself. Panel comes back without errors. **Not proven yet that this was the whole drain:** four sleeps of 10 minutes with the cable in and charging off (`smem_cable=0`) ran through undisturbed and the
+  gauge stayed at 31 %, but it showed 27 % after the next restart. Needs a run without the cable. Other suspects: sound clocks of the modem (`icodec_rx`, `pcm`) run although nothing plays, call path unmuted (rx_mute 0 tx_mute 0).
 - **Signs in the bar** (Tom): Wi-Fi left of the title, hollow waves until the phone is in a network, then green (never blue, that is Bluetooth); Bluetooth right of it, a hollow oval, blue when on. A tap opens
   their page. Keep them apart from each other and from the back arrow, for thick fingers. Wi-Fi is off outside of its page, so its sign is hollow there.
 - **The player's clock ran at about half speed on the phone** until `3d576b07`: no high resolution timers, so a 10 ms timer came late and the missed ticks were lost (a hold of 0.5 s
@@ -154,7 +159,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   Joining, sending songs and making folders from a real browser work (Tom). Since `fa4cbd0` the page asks for a 4-digit code shown on the phone: works there, as does deleting; 0.64 to 0.75 MB/s with the speaker connected (`logs/wifi2`). Kernel without ext4, core dumps, swap, PS/2; 43 KB left in the boot partition.
 - The phone's shell has only the commands linked in `boot/player-init`: no `rmdir`, `chmod`, `ifconfig`. Others through `/bin/busybox NAME`. The test rig can not show this.
 - The USB serial line drops during a deep sleep test: open it again afterwards. GitHub allows few questions without a log-in: do not ask for a build every 10 s.
-- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `ee7d7267` (since 2027-01-02; install with `logs/session-tools/player-install.ps1`), deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `4f3b7c2b` (since 2027-01-02; install with `logs/session-tools/player-install.ps1`), deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
@@ -243,7 +248,7 @@ the rest for error correction and would otherwise not find it.
 | `hero_crumb.wdog=N` | 30 | restart a hung kernel after N s |
 | `hero_crumb.life=N` | 600 | restart after N s whatever happens; 0 or absent = never |
 | `hero_mddi.reinit=1` | off | run HTC's whole panel start-up instead of keeping the bootloader's |
-| `hero_mddi.panel_power_off=1` | 0 | cut panel power when the screen sleeps. Only after waking works |
+| `hero_mddi.panel_power_off=1` | 0 | cut panel power when the screen sleeps. Works (2027-01-02); the player sets it itself |
 | `hero_acpu.enable=1` | 0 | CPU speed changes. Turn on early: without it the CPU stays at the bootloader's speed |
 | `ci_hdrc_hero.vbus_follow=1` | 0 | turn USB off without a cable (power saving) |
 
