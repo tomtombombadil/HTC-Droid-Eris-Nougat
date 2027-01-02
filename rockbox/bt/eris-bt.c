@@ -395,7 +395,7 @@ static int order(char *l)
 
 int main(int argc, char **argv)
 {
-	char ctl[220], line[200];
+	char ctl[220], line[220];
 	const char *fake = getenv("ERIS_BT_FAKE");
 	size_t have = 0;
 	struct { uint16_t family, dev, channel; } at = { AF_BT, NO_DEV, CHANNEL_CONTROL };
