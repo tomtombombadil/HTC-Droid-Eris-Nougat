@@ -1,0 +1,55 @@
+From ce6b5354f2d2db3aa0bb607348bef82c44e170a4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 20:21:31 -0500
+Subject: [PATCH] Bluetooth: hci_ll in the Droid Eris player kernel, off until
+ asked for
+
+The BRF6350 hangs on UART1DM and needs HTC's init script from the phone, which is on the SD card. So do not
+touch the chip at the start: hci_uart.ti_off=1 on the command line, then write 0 to the parameter and bind
+serial0-0 to hci-ti. Unbinding switches the chip off again.
+---
+ arch/arm/configs/desirec_test_defconfig | 5 +++++
+ drivers/bluetooth/hci_ll.c              | 7 +++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/arch/arm/configs/desirec_test_defconfig b/arch/arm/configs/desirec_test_defconfig
+index 3700f24..9f614cc 100644
+--- a/arch/arm/configs/desirec_test_defconfig
++++ b/arch/arm/configs/desirec_test_defconfig
+@@ -148,3 +148,8 @@ CONFIG_SND=y
+ # CONFIG_SND_VERBOSE_PROCFS is not set
+ # CONFIG_SND_DRIVERS is not set
+ CONFIG_SND_MSM7K=y
++CONFIG_BT=y
++# CONFIG_BT_LE is not set
++# CONFIG_BT_DEBUGFS is not set
++CONFIG_BT_HCIUART=y
++CONFIG_BT_HCIUART_LL=y
+diff --git a/drivers/bluetooth/hci_ll.c b/drivers/bluetooth/hci_ll.c
+index ab74400..c6d681c 100644
+--- a/drivers/bluetooth/hci_ll.c
++++ b/drivers/bluetooth/hci_ll.c
+@@ -689,6 +689,10 @@ static int ll_setup(struct hci_uart *hu)
+ 
+ static const struct hci_uart_proto llp;
+ 
++static bool ti_off;
++module_param(ti_off, bool, 0644);
++MODULE_PARM_DESC(ti_off, "leave the TI chip alone until this is 0 and the device is bound by hand");
++
+ static int hci_ti_probe(struct serdev_device *serdev)
+ {
+ 	struct hci_uart *hu;
+@@ -696,6 +700,9 @@ static int hci_ti_probe(struct serdev_device *serdev)
+ 	struct nvmem_cell *bdaddr_cell;
+ 	u32 max_speed = 3000000;
+ 
++	if (ti_off)
++		return -ENODEV;
++
+ 	lldev = devm_kzalloc(&serdev->dev, sizeof(struct ll_device), GFP_KERNEL);
+ 	if (!lldev)
+ 		return -ENOMEM;
+-- 
+2.56.1.windows.2
+

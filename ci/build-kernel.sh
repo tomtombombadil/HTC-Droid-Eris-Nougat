@@ -48,6 +48,7 @@ python3 "$ROOT/boot/pack_eris.py" "$W/test/arch/arm/boot/zImage" "$W/test/$DTB" 
 arm-linux-gnueabi-gcc -Os -marm -march=armv6 -nostdlib -static -ffreestanding -fno-stack-protector -fno-pie -no-pie -Wall -s -Wl,--build-id=none "$ROOT/boot/splash/splash.c" -lgcc -o "$W/splash"; ls -l "$W/splash"
 python3 "$ROOT/boot/pack_eris.py" "$W/test/arch/arm/boot/zImage" "$W/test/$DTB" "$ROOT/boot/player-init" "$W/bb/busybox" \
 	"$OUT/eris-player-boot.img" "$BUILD" msm7k_audio.enable=1 hero_crumb.life=0 hero_acpu.enable=1 hero_battery.smem_cable=1 ci_hdrc_hero.vbus_follow=1 hero_suspend.mode=1 \
+	hci_uart.ti_off=1 firmware_class.path=/sd/eris-player/firmware \
 	loglevel=1 vt.global_cursor_default=0 file:bin/splash="$W/splash"
 cp "$W/rel/arch/arm/boot/zImage" "$OUT/zImage"; cp "$W/rel/$DTB" "$OUT/eris.dtb"
 cp "$W/rel/System.map" "$OUT/System.map"; cp "$W/test/System.map" "$OUT/System.map.test"
