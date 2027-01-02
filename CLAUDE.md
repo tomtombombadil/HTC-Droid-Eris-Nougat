@@ -137,18 +137,18 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   Off at the start: `echo 0 > /sys/module/hci_uart/parameters/ti_off; echo serial0-0 > /sys/bus/serial/drivers/hci-ti/bind`; `unbind` switches it off. 921600 baud; `ti_speed` tries others.
 - **`eris-bt`** (`rockbox/bt/`, own code instead of BlueZ): searches, pairs, sends music (A2DP, SBC). Commands through `/tmp/bt/ctl`, result in `/tmp/bt/state`, samples into `/tmp/bt/pcm`.
   **Proven on the phone with a real speaker** (2027-01-01 21:39, `b6eead94`, `logs/bt4`): pairing (PIN 0000 and the modern way), encryption, music at 327 kbit/s heard by Tom, about 15 % CPU,
-  reconnecting with the saved key in under a second. `ERIS_BT_SSP=0` forces the PIN way. The speaker opens the channel for its buttons (AVRCP, PSM 0x17); we refuse it so far.
+  reconnecting with the saved key in under a second. `ERIS_BT_SSP=0` forces the PIN way. The speaker opens the channel for its buttons (AVRCP, PSM 0x17); answered since `f90ce10` (`avrcp.c`, letters into `/tmp/bt/buttons`): the real speaker opens the channel 1 s after connecting; a press on it is **not tried yet**.
   Tools: `logs/session-tools/bt-trace.ps1` (all traffic with the chip), `eris-put.ps1` (files over serial). Patch 23 gives the test kernel `/dev/mem`.
 - **Bluetooth page** (Settings > Bluetooth; `bt-page`, player `6be47b3c`): `bt-eris.c` starts `eris-player/bt.sh on|off` and reads `/tmp/bt/state`; `pcm_eris_route()` in
   `pcm-alsa.c` sends the samples into the pipe of eris-bt instead of the sound card, with a volume of its own. Reconnects to the last device, goes off before deep sleep.
-  Seen on the phone: on, off, the saved speaker in the list. Music from the player to the real speaker: **not tried yet**. Pausing sends 3 s of silence first, that is the mixer.
+  Seen on the phone: on, off, the saved speaker in the list. Music from the player to the real speaker works (Tom). A speaker just switched on gives "Host is down" for a while: the player keeps trying since `5533bfb` (seen: connected by itself at the third try, 20 s after the start). Pausing sends 3 s of silence first, that is the mixer.
 - **Wi-Fi page** (Music > Add Music > Over Wi-Fi; kernel `f6af3bfc`, patch 24; `rockbox/net/`): `net.sh on|off` starts wpa_supplicant 2.11 and `eris-net` (networks, address, web page on port 80).
   On only while the page is open; the library is read again when it is left. Firmware: HTC's `Fw1251r1c.bin` as `eris-player/firmware/ti-connectivity/wl1251-fw.bin` (on the card, never commit).
   Passwords are kept readable in `eris-player/wifi-networks.conf`. Proven on the phone: chip starts, 13 networks found, off again, deep sleep of 10.0 s with Wi-Fi on and working afterwards.
-  **Not tried yet:** joining, and sending a song from a real browser. Kernel without ext4, core dumps, swap, PS/2; 43 KB left in the boot partition.
+  Joining, sending songs and making folders from a real browser work (Tom). Since `fa4cbd0` the page asks for a 4-digit code shown on the phone: works there, as does deleting; 0.64 to 0.75 MB/s with the speaker connected (`logs/wifi2`). Kernel without ext4, core dumps, swap, PS/2; 43 KB left in the boot partition.
 - The phone's shell has only the commands linked in `boot/player-init`: no `rmdir`, `chmod`, `ifconfig`. Others through `/bin/busybox NAME`. The test rig can not show this.
 - The USB serial line drops during a deep sleep test: open it again afterwards. GitHub allows few questions without a log-in: do not ask for a build every 10 s.
-- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `6be47b3c`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **On the phone since 2027-01-01 23:06:** `eris-player-boot.img` of `f6af3bfc`, player of `5533bfb4` (since 2027-01-02), deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
