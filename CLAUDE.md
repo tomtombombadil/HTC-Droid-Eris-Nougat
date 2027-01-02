@@ -137,7 +137,7 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   Off at the start: `echo 0 > /sys/module/hci_uart/parameters/ti_off; echo serial0-0 > /sys/bus/serial/drivers/hci-ti/bind`; `unbind` switches it off. 921600 baud; `ti_speed` tries others.
 - **`eris-bt`** (`rockbox/bt/`, own code instead of BlueZ): searches, pairs, sends music (A2DP, SBC). Commands through `/tmp/bt/ctl`, result in `/tmp/bt/state`, samples into `/tmp/bt/pcm`.
   **Proven on the phone with a real speaker** (2027-01-01 21:39, `b6eead94`, `logs/bt4`): pairing (PIN 0000 and the modern way), encryption, music at 327 kbit/s heard by Tom, about 15 % CPU,
-  reconnecting with the saved key in under a second. `ERIS_BT_SSP=0` forces the PIN way. The speaker opens the channel for its buttons (AVRCP, PSM 0x17); answered since `f90ce10` (`avrcp.c`, letters into `/tmp/bt/buttons`): the real speaker opens the channel 1 s after connecting; a press on it is **not tried yet**.
+  reconnecting with the saved key in under a second. `ERIS_BT_SSP=0` forces the PIN way. The speaker opens the channel for its buttons (AVRCP, PSM 0x17); answered since `f90ce10` (`avrcp.c`, letters into `/tmp/bt/buttons`): the real speaker opens the channel 1 s after connecting; pause, next and previous on it work (Tom).
   Tools: `logs/session-tools/bt-trace.ps1` (all traffic with the chip), `eris-put.ps1` (files over serial). Patch 23 gives the test kernel `/dev/mem`.
 - **Bluetooth page** (Settings > Bluetooth; `bt-page`, player `6be47b3c`): `bt-eris.c` starts `eris-player/bt.sh on|off` and reads `/tmp/bt/state`; `pcm_eris_route()` in
   `pcm-alsa.c` sends the samples into the pipe of eris-bt instead of the sound card, with a volume of its own. Reconnects to the last device, goes off before deep sleep.

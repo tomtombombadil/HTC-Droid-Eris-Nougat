@@ -922,10 +922,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..5a7fbbf
+index 0000000..f8d93a6
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2686 @@
+@@ -0,0 +1,2692 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -2407,12 +2407,15 @@ index 0000000..5a7fbbf
 +
 +/* ---------------------------------------------------------------- screens */
 +
-+/* The signs for Bluetooth and Wi-Fi: a white sign on blue when it is on, grey outlines when it is off. Both are worked out once, as how
-+ * much of a pixel is covered (0 to 16): [0] the whole badge, [1] its outline, [2] the sign */
-+#define BADGE   28
-+#define WIFI_X  (LCD_WIDTH - 116)
-+#define BLUE_X  (LCD_WIDTH - 82)
-+static unsigned char badge[2][3][BADGE][BADGE];
++/* The signs in the bar. Bluetooth: a white rune on a blue oval when it is on, grey outlines when it is off. Wi-Fi: a dot and three waves,
++ * hollow until the phone is in a network, then green. They are far apart, for thick fingers. Worked out once, as how much of a pixel is
++ * covered (0 to 16): [0] the whole shape, [1] its outline, [2] the rune */
++#define SIGN_W  36
++#define SIGN_H  28
++#define WIFI_X  72              /* on the left of the title, Bluetooth on the right */
++#define BLUE_X  (LCD_WIDTH - 86)
++#define GREEN   (dark ? 0x45b864 : 0x26934a)
++static unsigned char badge[2][3][SIGN_H][SIGN_W];
 +
 +static float line_to(float x, float y, const float *l)
 +{
@@ -2427,28 +2430,29 @@ index 0000000..5a7fbbf
 +static void make_badges(void)
 +{
 +    static const float rune[5][4] = { { -4, -4, 4, 4 }, { 4, 4, 0, 8.2f }, { 0, 8.2f, 0, -8.2f }, { 0, -8.2f, 4, -4 }, { 4, -4, -4, 4 } };
++    static const float wave[3][2] = { { 6.2f, 10.4f }, { 12.8f, 17 }, { 19.4f, 23.6f } };
 +
-+    for (int y = 0; y < BADGE * 4; y++)
-+        for (int x = 0; x < BADGE * 4; x++)
++    for (int y = 0; y < SIGN_H * 4; y++)
++        for (int x = 0; x < SIGN_W * 4; x++)
 +        {
-+            float px = (x + 0.5f) / 4 - BADGE / 2, py = (y + 0.5f) / 4 - BADGE / 2, d, near = 99;
++            float px = (x + 0.5f) / 4 - SIGN_W / 2, py = (y + 0.5f) / 4 - SIGN_H / 2, d, near = 99, in;
 +
 +            /* Bluetooth: an upright oval, 19 wide and 28 high */
-+            float ax = fabsf(px) / 9.5f, ay = fabsf(py) / 14;
-+            d = powf(ax, 2.3f) + powf(ay, 2.3f);
++            d = powf(fabsf(px) / 9.5f, 2.3f) + powf(fabsf(py) / 14, 2.3f);
 +            badge[0][0][y / 4][x / 4] += d <= 1;
 +            badge[0][1][y / 4][x / 4] += d <= 1 && powf(fabsf(px) / 8.1f, 2.3f) + powf(fabsf(py) / 12.6f, 2.3f) > 1;
 +            for (int i = 0; i < 5; i++)
 +                near = MIN(near, line_to(px, py, rune[i]));
 +            badge[0][2][y / 4][x / 4] += near <= 0.85f;
 +
-+            /* Wi-Fi: a circle with a dot and three arcs */
++            /* Wi-Fi: in = how far this point is inside of the shape */
++            py = 10 - py;
 +            d = sqrtf(px * px + py * py);
-+            badge[1][0][y / 4][x / 4] += d <= 13.5f;
-+            badge[1][1][y / 4][x / 4] += d <= 13.5f && d > 12.1f;
-+            py = 7 - py;
-+            d = sqrtf(px * px + py * py);
-+            badge[1][2][y / 4][x / 4] += d <= 1.9f || (py >= fabsf(px) && ((d > 4 && d <= 5.9f) || (d > 7.6f && d <= 9.5f) || (d > 11.2f && d <= 13.1f)));
++            in = 3.5f - d;
++            for (int i = 0; i < 3; i++)
++                in = MAX(in, MIN(MIN(d - wave[i][0], wave[i][1] - d), (py - fabsf(px)) * 0.7071f));
++            badge[1][0][y / 4][x / 4] += in >= 0;
++            badge[1][1][y / 4][x / 4] += in >= 0 && in < 1.1f;
 +        }
 +}
 +
@@ -2459,17 +2463,17 @@ index 0000000..5a7fbbf
 +    if (!made)
 +        make_badges();
 +    made = true;
-+    for (int j = 0; j < BADGE; j++)
++    for (int j = 0; j < SIGN_H; j++)
 +    {
 +        unsigned under = mix(L.bar1, L.bar2, 8 + j, BAR - 1);
-+        for (int i = 0; i < BADGE; i++)
++        for (int i = 0; i < SIGN_W; i++)
 +        {
 +            int all = badge[which][0][j][i], sign = badge[which][2][j][i];
 +            unsigned c;
 +            if (!all)
 +                continue;
 +            if (on)
-+                c = mix(mix(under, dark ? 0x3a82e4 : 0x1f66c4, all, 16), WHITE, sign, 16);
++                c = mix(mix(under, which ? GREEN : dark ? 0x3a82e4 : 0x1f66c4, all, 16), WHITE, sign, 16);
 +            else
 +                c = mix(under, GREY, MAX(badge[which][1][j][i], sign), 16);
 +            rect(x + i, 8 + j, 1, 1, c);
@@ -2479,7 +2483,8 @@ index 0000000..5a7fbbf
 +
 +static void draw_bar(const struct scr *s)
 +{
-+    int b = MAX(0, MIN(battery_level(), 100)), x = 12, y = (BAR - font_get(f_row)->height) / 2;
++    int b = MAX(0, MIN(battery_level(), 100)), x = 12;
++    int room = BLUE_X + 2 - WIFI_X - SIGN_W, font = width(f_row, title(s)) <= room ? f_row : f_small;
 +    char p[8];
 +
 +    shade(0, 0, LCD_WIDTH, BAR - 1, L.bar1, L.bar2);
@@ -2491,15 +2496,14 @@ index 0000000..5a7fbbf
 +            rect(20 - k, 12 + k, 4, 1, INK);
 +            rect(20 - k, 30 - k, 4, 1, INK);
 +        }
-+        x = 34;
++        x = 32;
 +    }
 +    if (now.path[0])
 +    {
 +        play_icon(x + 6, 21, 15, !playing(), dark ? 0x5b9df0 : 0x1f66c4);
-+        x += 20;
 +    }
-+    text(f_row, x, y, WIFI_X - 6 - x, 1, INK, title(s));
-+    draw_badge(1, WIFI_X, net.on);
++    text(font, WIFI_X + SIGN_W + 2, (BAR - font_get(font)->height) / 2, room, 1, INK, title(s));
++    draw_badge(1, WIFI_X, net.on && net_now.state == NET_ON);
 +    draw_badge(0, BLUE_X, bt.on);
 +    /* the battery, with its percentage inside */
 +    rect(LCD_WIDTH - 46, 11, 36, 21, GREY);
@@ -2781,9 +2785,9 @@ index 0000000..5a7fbbf
 +            {
 +                int q = dx * dx + dy * dy;
 +                if (q <= arc[i][0] * arc[i][0] && q >= arc[i][1] * arc[i][1])
-+                    rect(160 + dx, y + dy, 1, 1, on ? BLUE1 : GREY);
++                    rect(160 + dx, y + dy, 1, 1, on ? GREEN : GREY);
 +            }
-+    rect(157, y - 3, 6, 6, on ? BLUE1 : GREY);
++    rect(157, y - 3, 6, 6, on ? GREEN : GREY);
 +    y += 14;
 +    if (!on)
 +    {
@@ -3130,10 +3134,12 @@ index 0000000..5a7fbbf
 +    }
 +    if (y < BAR)
 +    {
-+        if (x < 60)
++        if (depth && x < 50)
 +            go_back();
-+        else if (x >= WIFI_X - 5 && x < LCD_WIDTH - 50)
-+            jump(x < BLUE_X - 3 ? S_WIFI : S_BT);
++        else if (x >= WIFI_X - 10 && x < WIFI_X + SIGN_W + 16)  /* a gap between the two that does nothing */
++            jump(S_WIFI);
++        else if (x >= LCD_WIDTH - 102)          /* with the battery: nothing else is there */
++            jump(S_BT);
 +        return;
 +    }
 +    if (is_list(s->id))

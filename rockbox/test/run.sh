@@ -115,7 +115,7 @@ type 30,450 304,298 30,450 30,450 16,350 48,350 48,350 304,350 48,298 272,298 11
 shot 49-address 3; grep -qx "join 486f6d65 Pass-word1" $E/net.txt || no "the password did not arrive as typed"; shot 50-song-arrives 3; shot 51-song-there 4
 key 158; sleep 5; tail -n 2 $E/net.txt | grep -q off || no "still on after leaving the page"
 grep -q "A song that came by air" $D/.rockbox/eris-library* || no "the song is not in the library"
-key 102; sleep 1; tap 218 22; shot 52-by-the-sign 5; tap 253 22; shot 53-bluetooth-sign 2; key 172; sleep 3; [ "$(grep -c "^off" $E/net.txt)" = 2 ] || no "on and off twice"; cat $E/net.txt
+key 102; sleep 1; tap 90 22; shot 52-by-the-sign 5; tap 253 22; shot 53-bluetooth-sign 2; key 172; sleep 3; [ "$(grep -c "^off" $E/net.txt)" = 2 ] || no "on and off twice"; cat $E/net.txt
 cat $E/bt.txt /tmp/bt.log $E/sound.txt; ls -l /tmp/bt /tmp/bt.lock; for t in /proc/$Q/task/*; do cat $t/wchan $t/stat; echo; done | cut -c1-90; cp $E/bt.txt "$OUT/bluetooth.txt"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd

@@ -21,7 +21,7 @@ its own, in the style of a classic pocket player.
 | Adding songs over USB: the phone shows up as a drive on the PC | Works |
 | Removing songs and making playlists on the phone itself | Works |
 | Deep sleep when nothing plays | Works. Battery life is not measured yet |
-| Bluetooth speakers and headphones (Settings > Bluetooth) | Pairing and music work with the one speaker tried. Its play, next and previous buttons are new and not yet tried with a real speaker |
+| Bluetooth speakers and headphones (Settings > Bluetooth) | Pairing and music work with the one speaker tried. So do its pause, next and previous buttons |
 | Adding songs over Wi-Fi (Music > Add Music): the phone shows an address and a 4-digit code, you open it in a browser and drag songs onto the page | Works, about 0.7 MB a second |
 | Video | Not done |
 
