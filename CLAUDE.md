@@ -2,8 +2,11 @@
 
 The goal since 2027-01-01 is **EriSonic**, the music player. The repository was called `HTC-Droid-Eris-Nougat` until then; the folder on Tom's PC still is.
 
-First goal (reached, too slow to use): HeroNougat (Android 7.1.2_r39, Linux 7.3.8) running on Tom's HTC Droid Eris, so he can see how fast it feels and
-which apps work. Written on 2026-12-25 without access to the phone. **Everything below marked "unproven" is
+It began as a port of HeroNougat (Android 7.1.2). That started on the phone but was too slow, so Tom retired it on 2027-01-01: the last version with Android,
+its build scripts and notes is the tag `android-7.1-final`. Nothing here builds Android any more, and the SD card has none of it. The kernel is still HeroNougat's (Linux 7.3.8).
+Where results below name Settings or Calculator times, they were measured under Android.
+
+Written on 2026-12-25 without access to the phone. **Everything below marked "unproven" is
 an expectation, not a result.** Update this file as things are proven or disproven.
 
 ## Rules
@@ -12,7 +15,7 @@ an expectation, not a result.** Update this file as things are proven or disprov
    Recovery is the way back from every failed start, so it stays untouched.
 2. Tom gave standing permission on 2026-12-31 to flash test images to `boot` without asking (`-Force` is fine for that). Say what the
    image is and what should happen. Later that day Tom also allowed flashing
-   the whole Android image (boot, system, all of it). HeroNougat does not need that: its system and data are files on the SD card, so
+   the whole Android image (boot, system, all of it). EriSonic does not need that: everything but the kernel is on the SD card, so
    only `boot` is written. HBOOT, radio, recovery and misc are not part of that image and stay untouched.
 3. Do not flash anything until steps 1 to 4 are done.
 4. Battery at 50 % or more before a flash.
@@ -61,11 +64,6 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Test boot 6** (`eris-dbbbec48`): the "answer" of the Wi-Fi chip is all zeros. Cause (not yet proven): pins 51 to 56 and 29 are
   never set up; HeroNougat leaves that to the Hero's bootloader. Patch 4 now sets them as HTC's kernel does. The voltage label
   tried in this image made no difference and is back at 1.8 V.
-- Android: `ci/build-android.sh` (job `android`) makes `boot.img` and `system.img`; `userdata.img` is HeroNougat's own. The release has
-  only `gralloc.herohw3d`, which draws in software when there is no GPU. `heroart/userdata.img` is on the SD card, checked by MD5.
-- **Android boots** (`logs/android1`, boot image `eris-0dfb46ca`, first try, 2026-12-31 17:26:42): complete by 5:20, lock screen, then the home
-  screen (seen by Tom). Times are in `docs/RELEASE-NOTES.md`: keep them up to date. This image has no Wi-Fi pins; the other build of the
-  same commit (`out\eris-android-0dfb46ca`) has them, not tried yet.
 - Speed: Settings took about 15 s to open with `hero_acpu.enable=0` (Tom). `eris-3b0c7c65` (`logs/android2`) has speed control on: 528 MHz, no PLL or
   voltage failures. But the bootloader already leaves the CPU at 480 MHz, so that is only 10 % more. Second start: complete after 3:57.
 - **Overclocking: allowed by Tom on 2026-12-31.** `hero_acpu.oc_khz=691200` adds 576, 614.4, 652.8 and 691.2 MHz, used only after
@@ -78,33 +76,16 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   `echo 1 > /proc/sys/vm/compact_memory`: 4 MB through a pipe 2.4 > 0.39 s, Settings 10.0/10.3 s (before: 11.4 to 16.0 s). **Fixed** by
   `CONFIG_PAGE_BLOCK_MAX_ORDER=6` (`eris-754768af`, `logs/android7`): pipe 0.46 s, 50 program starts 2.1 > 1.14 s, Settings 14.1/10.5/8.7 s. HTC's kernel in recovery is the reference for such tests.
 - Did not help: compiling Settings (`cmd package compile -m speed`), dropping caches.
-- PROFILING changes all 77 modules: such a build needs its own `system.img` on the card. Any kernel config change can: compare the modules.
-- **Android with modem link + sound + graphics driver fails** (`eris-45ae1f8c` `boot.img`, `logs/android9-link`, 22:44): white screen, never on USB.
-  **Cause, found in the emulator** (`.github/workflows/emulate.yml`): every Android kernel from 3bfb307 on dies in `cpu_v6_set_pte_ext` while it sets
-  up memory, each time, with two-chip RAM only. The extra block ended at 0x27ff0000, so the 24 MB CMA reserve (free to sit on 256 KB steps since
-  `PAGE_BLOCK_MAX_ORDER=6`) was not on a 2 MB step. The block now ends at 0x27e00000 (30 MB). The test kernel has another CMA size and was fine.
-  **Start every new Android kernel in the emulator before flashing it** (`rescue-test` does that). Since then there is one
-  image per change: `boot.img` (link), `boot-sound.img`, `boot-gpu.img`. Try them in that order.
+- **Start every new kernel in the phone emulator before flashing it:** workflows `emulate` and `rescue-test` take the newest `eris-kernel`. They run by hand or when their own files change.
 - **Rescue** (patch 7, works in the emulator, not yet tried on the phone): a start that does not last 60 s counts as bad; after three in a row the kernel restarts into recovery by itself
   (`hero_crumb.rescue=N`, 0 = off). The log line `hero_crumb:` says "bad starts before N". Older images still need Volume Down.
-- Without `hero_crumb.life` Android stays up. The life restart went straight back to Android, not to recovery.
 - **Wi-Fi scan works** (`eris-3b0c7c65`): firmware Rev 4.0.4.3.5 boots, 13 entries in the scan list. **Internet works** (`eris-4148e4dd`, WPA2/CCMP,
   2.4 GHz: address, DNS, HTTPS, clock set from the network). `svc wifi enable` needs `su 0` in the adb shell.
 - Starting any `app_process` command (`am`, `input`, `svc`) takes seconds: allow for that in scripts, and read times from `logcat -b events`.
-- **Wi-Fi: the pins were the cause.** With them set (`testboot7`) the kernel finds the WL1251, and Android has `wlan0`. Firmware:
-  `heroart/vendor-raw/Fw1251r1c.bin` on the SD card, same file as the Hero's.
+- **Wi-Fi: the pins were the cause.** With them set (`testboot7`) the kernel finds the WL1251, and `wlan0` appears. Firmware:
+  `Fw1251r1c.bin` in `phone-backup/info-20261231-160511/files` (HTC's, never commit; not on the SD card any more).
 - Kernels before patch 6 do not charge the battery (100 to 89 % in about 75 minutes on USB). Recovery charges slowly: about 1 % in 5 minutes.
-- Settings > Developer options crashes (no USB service in this Android), and so does an item under Security (no certificate installer).
-- A blank screen after the start can simply be Android's 1-minute screen timeout (`dumpsys power`: Asleep). `screencap` gave empty files.
-- `hero_mddi` is a module in the release kernel, so its switches on the kernel command line have no effect there (`panel_power_off` was 1).
-  They belong on the `insmod` line in `hero-modules.rc`.
-- `hero_crumb.life=2400` restarts Android after 40 minutes even when all is well. Remove it once starts are reliable.
 - Memory: patch 4 gives Linux 32 MB more on two-chip phones (0x26000000 on, from build 3bfb307). Not yet seen running in Android.
-- **Memory bus kept at 160 MHz** (`eris-0d0038df`, `logs/android8`): no real gain. Settings 13.4/10.5/11.7 s, Calculator 5.8/6.5 s.
-- **Tom's verdict on Android's speed: unusable** (Calculator about 12 s on first opening, taps get lost). If the graphics chip does not change that
-  a lot, the phone becomes a music player.
-- Graphics chip: node and driver are in from 3bfb307. `boot-gpu.img` switches it on; it needs the library from your own phone, adapted by
-  `tools/Convert-ErisGpuLibrary.ps1`, as `/data/eris-gpu/libGLES_qcom.so`. It only joins windows together; apps still draw in software.
 - **The player is called EriSonic** (Tom, 2027-01-01; capital S). Start screen, first page, README.
 - **Music player** (from 53b9b54): `eris-player-boot.img` is the test kernel with sound and `boot/player-init`, which starts Rockbox from
   `eris-player/` on the SD card. `rockbox/` holds the patch and build script (job `rockbox`), based on Rockbox's HiBy R3 Pro II version.
@@ -171,8 +152,6 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   `adb push FOLDER` puts it inside an existing folder of that name: push to the parent.
 - Work files (flash, serial and build scripts, Rockbox and kernel patch trees) are saved in `logs/session-tools/` (not in git).
 - Player on the phone: unpack `eris-player-sdcard.zip` into the root of the SD card, music anywhere on it, flash `eris-player-boot.img`.
-- **Next tests, one image each:** `boot.img` of 9210d75a (modem link) > `boot-sound.img` > `boot-gpu.img` (measure speed) > player. The phone was left on
-  the white screen of 45ae1f8c at 22:44 on 2026-12-31 and needs Volume Down through a restart, then Volume Up.
 - In the USB shell: `echo 1 > /tmp/stay` keeps the test system up to 600 s, `rm /tmp/stay` ends it.
 - **Logs cut at about 21 KB:** recovery's error correction puts back the length of its own last log. Before a test, write about 70 KB to
   `/dev/kmsg` in recovery; then up to about 90 KB of our log can be read.
@@ -224,9 +203,7 @@ then "DROID ERIS: LINUX IS RUNNING", take touches and keys for 3 minutes, and re
 To go back to MR6 at any time: recovery, then `.\tools\Install-ErisTestBoot.ps1 -Restore`.
 
 **6. Fix what does not work**, in this order: starts at all > log readable > screen > restart to recovery > SD card >
-touch and keys > USB > battery > Wi-Fi. SD card, screen, touch and USB are enough for Android.
-
-**7. Android.** See below.
+touch and keys > USB > battery > Wi-Fi.
 
 ## Reading a failed boot
 Leave the battery in: the log is in RAM. Wait 2 minutes (a watchdog restarts a hung kernel after 30 s, and after 600 s
@@ -269,27 +246,3 @@ the rest for error correction and would otherwise not find it.
 - The PowerShell tools were run against a simulated phone (wrong phone, wrong image, failed write, restore). The
   serial tool was only syntax-checked.
 
-## Step 7: Android
-Nothing has been built for this yet. HeroNougat does not need to be compiled again: take its release zip
-(`outhud/heronougat`, 1.0-beta7, the version whose kernel is used here; Tom downloads it) and change:
-1. **`boot.img`**: keep its ramdisk, replace the kernel with `zImage` + `eris.dtb`, use the Eris addresses
-   (`boot/pack_eris.py` has them), and keep the original command line plus what the Eris needs. Limit: 2,621,440 bytes, and 512
-   characters of command line. Leave `androidboot.hardware=hero` as it is: the init scripts are named after it.
-   In `default.prop`: `ro.product.model=Droid Eris`.
-2. **`system.img`** (ext4): replace `/system/lib/modules/*.ko` with the Eris modules and regenerate
-   `/system/etc/init/hero-modules.rc` (HeroNougat's `release/modules-rc.py`). Needs Linux: do it in GitHub Actions.
-3. **The installer** `META-INF/.../update-binary` checks `Hardware: hero` and wants ClockworkMod 2.5.0.7. Do not patch it
-   into passing. Copy `heroart/` to the SD card by hand and flash `boot.img` with our tool.
-4. **HTC's files**: HeroNougat accepts four files by SHA-256 (Wi-Fi firmware, microphone table, camera, GPU library).
-   Copy the Eris versions with `adb pull` (paths in HeroNougat's `release/installer/update-binary`) and compare them with
-   `Get-FileHash` against its `release/known-vendor.sha256`. Start without them (software drawing, no Wi-Fi), then add Wi-Fi
-   firmware first. The camera library is for another sensor: leave the camera off.
-5. **First start** with the GPU composer off (`HWC=0` in HeroNougat's `make-boot.sh` shows which properties and switches):
-   the Eris device tree has no GPU node yet. Its memory depends on the RAM layout; see `docs/HARDWARE.md`.
-6. The radio library expects a GSM modem. Set `hero.ril.autostart=0`. Calls and mobile data are not a goal: Verizon
-   has shut its CDMA network down.
-
-Known limits of HeroNougat itself: no WebView (apps that show web pages inside themselves will not work), Bluetooth
-not working, Android 7.1 apps built for ARMv7 only will not run on this ARMv6 processor.
-
-Android expects the SD card to hold about 1.6 GB of images.

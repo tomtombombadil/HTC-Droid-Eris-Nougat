@@ -1,4 +1,4 @@
-# Starts every boot image of one commit in the phone emulator, side by side, before any of them goes on the phone.
+# Starts the boot images of the newest build in the phone emulator, side by side, before any of them goes on the phone.
 name: emulate
 on:
   workflow_dispatch:
@@ -12,19 +12,15 @@ jobs:
   emulate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      COMMIT: 9210d75
     steps:
       - uses: actions/checkout@v4
       - name: Images
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for n in eris-android eris-kernel; do
-            u=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$n&per_page=100" --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_sha | startswith(\"$COMMIT\"))] | max_by(.created_at) | .workflow_run.id")
-            echo "$n run $u"; gh run download "$u" -R "$GITHUB_REPOSITORY" -n $n -D "$RUNNER_TEMP/$n"
-          done
-          cd "$RUNNER_TEMP"; mkdir img; cp eris-android/boot*.img eris-kernel/eris-player-boot.img img/; ls -l img
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eris-kernel&per_page=20" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .workflow_run.id')
+          echo "images from run $run"; gh run download "$run" -R "$GITHUB_REPOSITORY" -n eris-kernel -D "$RUNNER_TEMP/eris-kernel"
+          cd "$RUNNER_TEMP"; mkdir img; cp eris-kernel/eris-*-boot.img img/; ls -l img
       - name: Emulator
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"; P=$RUNNER_TEMP/venv/bin/python; $P -m pip install -q unicorn pillow

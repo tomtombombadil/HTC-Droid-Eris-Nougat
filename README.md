@@ -41,11 +41,10 @@ platform-tools, and a battery at 50 % or more.
 
 To go back, start the recovery and run `.\tools\Install-ErisTestBoot.ps1 -Restore`. Nothing else on the phone is written.
 
-## Android 7.1 for the Droid Eris
-The project began as a port of [HeroNougat](https://github.com/outhud/heronougat) (Android 7.1.2 for the GSM HTC Hero), and that part is still here.
-Android 7.1.2 starts, reaches the home screen and gets on the internet over Wi-Fi, but it is too slow for daily use: opening Settings takes about 10 seconds.
-Sound, camera and the graphics chip do not work in it. It is an experiment and no longer the goal. The measurements are in the
-[release notes](docs/RELEASE-NOTES.md).
+## Where it comes from
+The project began as a port of [HeroNougat](https://github.com/outhud/heronougat), Android 7.1.2 for the GSM HTC Hero. It started on the Eris but was too slow for daily
+use, so it was retired. The last version with Android, including its build scripts and measurements, is the tag
+[`android-7.1-final`](https://github.com/tomtombombadil/EriSonic/tree/android-7.1-final).
 
 ## What is where
 

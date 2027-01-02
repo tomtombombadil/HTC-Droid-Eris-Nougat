@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'tools/**', 'ci/build-android.sh', 'boot/pack_android.py', '.github/workflows/android.yml', 'rockbox/**', '.github/workflows/rockbox.yml', 'tests/emulator/**', '.github/workflows/rescue-test.yml', '.github/workflows/emulate.yml']
+    paths-ignore: ['**.md', 'tools/**', 'rockbox/**', '.github/workflows/rockbox.yml', 'tests/emulator/**', '.github/workflows/rescue-test.yml', '.github/workflows/emulate.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -qy gcc-arm-linux-gnueabi flex bison bc libssl-dev libelf-dev device-tree-compiler xz-utils lz4 cpio kmod
+        run: sudo apt-get update -q && sudo apt-get install -qy gcc-arm-linux-gnueabi flex bison bc libssl-dev libelf-dev device-tree-compiler xz-utils lz4 cpio
       - name: Kernel source
         run: |
           . ci/versions
@@ -25,23 +25,3 @@ jobs:
           name: eris-kernel
           path: ${{ runner.temp }}/out
           if-no-files-found: error
-  android:
-    needs: kernel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tools
-        run: sudo apt-get update -q && sudo apt-get install -qy device-tree-compiler attr unzip e2fsprogs
-      - uses: actions/download-artifact@v4
-        with:
-          name: eris-kernel
-          path: ${{ runner.temp }}/kernel-out
-      - name: Build
-        run: BUILD_NAME="eris-${GITHUB_SHA::8}" bash ci/build-android.sh "$RUNNER_TEMP/kernel-out" "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: eris-android
-          path: ${{ runner.temp }}/out
-          if-no-files-found: error
-          retention-days: 14

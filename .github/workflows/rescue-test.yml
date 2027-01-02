@@ -1,4 +1,4 @@
-# The automatic way back to recovery (patch 7), tried in the phone emulator with the newest kernel and Android images.
+# The automatic way back to recovery (patch 7), tried in the phone emulator with the newest boot images.
 name: rescue-test
 on:
   push:
@@ -21,8 +21,7 @@ jobs:
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eris-kernel&per_page=20" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .workflow_run.id')
           echo "images from run $run"
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n eris-kernel -D "$RUNNER_TEMP/kernel"
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n eris-android -D "$RUNNER_TEMP/android"
       - name: Emulator
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/python" -m pip install -q unicorn pillow; "$RUNNER_TEMP/venv/bin/python" -m pip list | grep -i unicorn
-          PATH="$RUNNER_TEMP/venv/bin:$PATH" bash tests/emulator/rescue.sh "$RUNNER_TEMP/kernel" "$RUNNER_TEMP/android"
+          PATH="$RUNNER_TEMP/venv/bin:$PATH" bash tests/emulator/rescue.sh "$RUNNER_TEMP/kernel"
