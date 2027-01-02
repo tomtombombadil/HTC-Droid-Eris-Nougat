@@ -140,10 +140,14 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
   after the kernel, at least 5 s, until the player's first page is ready; a key or a touch skips it (not tried). `/tmp/splash-end` = finish, `/tmp/splash-now` = at once.
   The name on it is `name.h`, made by `New-SplashName.ps1 -Text EriSonic -Accent 3`. Preview on the PC: compile with `-DPREVIEW`. `loglevel=1` hides the kernel's text.
   The white screen of about 5 s before it is HTC's bootloader and stays.
-- **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings in tall rows; Add Music and Remove Music are in the Music menu. Holding a row
+- **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings. Every list has rows of 60 pixels with 24 point text (Tom: 44 was too small, 86 too large); Add Music and Remove Music are in the Music menu. Holding a row
   for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
   with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
-- **On the phone since 2027-01-01 19:30:** `eris-player-boot.img` of `81def97d`, player of `47ca095b`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
+- **The player's clock ran at about half speed on the phone** until `3d576b07`: no high resolution timers, so a 10 ms timer came late and the missed ticks were lost (a hold of 0.5 s
+  took 1.25 s, now about 0.6 s). It counts by CLOCK_MONOTONIC now. The stand-in phone can not show this. Waits tuned by feel before that were doubled on purpose.
+- A hold is timed by the touch driver: the player can be busy for a second (loading a cover) and would take a hold for a tap. The rig tests it.
+- A sleep 28 s after the start fails with -110 (the modem does not report RUN yet); at 148 s it works. The player tries again after 10 s. It never sleeps with the cable in.
+- **On the phone since 2027-01-01 19:50:** `eris-player-boot.img` of `81def97d`, player of `86917c3d`, deep sleep on by default. Headphones work (Tom), unplugging pauses.
   Headphone amplifier: TPA6130A2, I2C 0x60, power GPIO 89, plug GPIO 27 low = in; `/sys/module/desirec_hpamp/parameters/volume` (54 = 0 dB, HTC 62).
 - **Loud bass distorted** because the equalizer presets boosted without headroom: each preset now turns the music down by what it boosts. "Much better" (Tom).
 - **Nothing but pause and stop may interrupt the music** (Tom). Waking the screen did: one thread drew, read the card and fed the sound, with 0.09 s in reserve.
