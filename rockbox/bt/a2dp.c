@@ -69,16 +69,17 @@ static int dial(int *mtu)
 		*mtu = 672;
 		return fd;
 	}
-	struct __attribute__((packed)) { uint16_t family, psm; uint8_t addr[6]; uint16_t cid; uint8_t type, pad; } to = { .family = 31, .psm = PSM_AVDTP };
+	struct { uint16_t family, psm; uint8_t addr[6]; uint16_t cid; uint8_t type; } to = { .family = 31, .psm = PSM_AVDTP };
 	struct { uint8_t level, key_size; } sec = { 2, 0 };
-	struct __attribute__((packed)) { uint16_t omtu, imtu, flush; uint8_t mode, fcs, max_tx; uint16_t win; } opt;
+	struct { uint16_t omtu, imtu, flush; uint8_t mode, fcs, max_tx; uint16_t win; } opt;
+	_Static_assert(sizeof(to) == 14 && sizeof(opt) == 12, "as in the kernel");
 
 	memcpy(to.addr, addr, 6);
 	fd = socket(31, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 	if (fd < 0)
 		return -1;
 	setsockopt(fd, 274, 4, &sec, sizeof(sec));              /* encrypted, with the key from pairing */
-	if (connect(fd, (void *)&to, 14) < 0 && errno != EINPROGRESS)
+	if (connect(fd, (void *)&to, sizeof(to)) < 0 && errno != EINPROGRESS)
 		goto bad;
 	for (long long end = now_us() + 20000000; ; ) {
 		struct pollfd p = { fd, POLLOUT, 0 };
