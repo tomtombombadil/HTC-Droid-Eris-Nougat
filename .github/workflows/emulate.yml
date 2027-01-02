@@ -20,7 +20,8 @@ jobs:
         run: |
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eris-kernel&per_page=20" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .workflow_run.id')
           echo "images from run $run"; gh run download "$run" -R "$GITHUB_REPOSITORY" -n eris-kernel -D "$RUNNER_TEMP/eris-kernel"
-          cd "$RUNNER_TEMP"; mkdir img; cp eris-kernel/eris-*-boot.img img/; ls -l img
+          cd "$RUNNER_TEMP"; mkdir img; cp eris-kernel/eris-*-boot.img img/; sed -i "s/loglevel=1 /loglevel=8 /" img/*.img  # show the kernel's text
+          ls -l img
       - name: Emulator
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"; P=$RUNNER_TEMP/venv/bin/python; $P -m pip install -q unicorn pillow
