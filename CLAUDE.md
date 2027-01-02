@@ -126,6 +126,10 @@ addresses and is wrong; HTC's 2.6.29 source is the reference.
 - **Interface** (Tom, 2027-01-01): first page Music, Now Playing, Shuffle Songs, Settings. Every list has rows of 60 pixels with 24 point text (Tom: 44 was too small, 86 too large); Add Music and Remove Music are in the Music menu. Holding a row
   for 0.5 s opens a panel (Add to Playlist, Remove); removing always asks first. Dark mode is kept in `.rockbox/eris-ui.txt`. New playlists are `Music/Playlists/*.m3u8`
   with paths seen from there, so a PC can read them. Removing deletes the files, empty folders and the kept cover (`lib_remove`). The rig checks all that (37 pictures).
+- **Search and volume limit** (branch `search`, player `e884dd72`, stand-in phone only, **not tried yet** on the phone): the Search key opens a keyboard, the best two matches show while typing, "Show" lists all.
+  Accents and apostrophes do not matter; every typed word has to fit, one of them in the name itself. `lib_version()` tells when song numbers changed. Settings > Volume limit: 90 to 50 %, for the speaker,
+  headphones and Bluetooth alike.
+- **Battery test** started 2027-01-02 00:36 at 99 %, cable out, Bluetooth and Wi-Fi off (`logs/drain3`). Release draft `v1.0-beta1` (player `ee7d7267`) waits for its result.
 - **Signs in the bar** (Tom): Wi-Fi left of the title, hollow waves until the phone is in a network, then green (never blue, that is Bluetooth); Bluetooth right of it, a hollow oval, blue when on. A tap opens
   their page. Keep them apart from each other and from the back arrow, for thick fingers. Wi-Fi is off outside of its page, so its sign is hollow there.
 - **The player's clock ran at about half speed on the phone** until `3d576b07`: no high resolution timers, so a 10 ms timer came late and the missed ticks were lost (a hold of 0.5 s
