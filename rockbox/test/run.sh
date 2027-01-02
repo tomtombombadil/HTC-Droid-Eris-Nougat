@@ -27,6 +27,7 @@ ball() { ev 2 1 $1 0 0 0; }			# 1 = one line down
 hold() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0; sleep 0.9; ev 3 57 -1 1 330 0 0 0 0; }	# a long press
 drag() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 54 $(($2 + ($3 - $2) / 2)) 0 0 0 / 3 54 $(($3 * 2)) 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
 shot() { sleep "$2"; python3 "$HERE/fb2png.py" $E/fb.raw "$OUT/$1.png"; }
+songs() { key 172; sleep 0.5; tap 100 75; sleep 0.5; tap 100 302; }		# Home, Music, Songs
 # the songs by title: 1 (wav), Apple (flac), Middle (opus), Zebra (mp3), Über allem (ogg)
 shot 01-start 14
 # rows are 60 high, the first one starts at 32
@@ -38,7 +39,7 @@ key 102; tap 100 75; tap 100 60; shot 06-covers 4	# Home, Music, Covers
 key 172; tap 100 242; shot 07-settings 2
 tap 100 182; shot 08-equalizer 2
 tap 100 104; shot 09-more-bass 2; tap 100 56; key 158
-key 217; shot 10-songs 2			# Search key: all songs
+songs; shot 10-songs 2
 tap 100 56; shot 11-now-playing 4		# the others follow by themselves
 key 115; shot 12-volume 1
 shot 13-later 3
@@ -50,7 +51,7 @@ tap 100 75; tap 100 362; shot 16-add-music 2; key 172
 sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
 # playlists: hold a song, make a new one with the keyboard, add a whole album to it, take one song out
 edit=1; bad() { echo "$1"; edit=0; }; M=$D/Music; has() { [ "$(tr -d '\r' < "$M/Playlists/Hi.m3u8" 2>/dev/null | tr '\n' '|')" = "$1" ] || { bad "Hi.m3u8 is not $1:"; cat "$M/Playlists/Hi.m3u8"; }; }
-key 217; sleep 1; hold 100 182; shot 21-hold 1; tap 100 412; shot 22-add-to 2; tap 100 56; sleep 1	# Middle; Add to Playlist; New Playlist
+songs; sleep 1; hold 100 182; shot 21-hold 1; tap 100 412; shot 22-add-to 2; tap 100 56; sleep 1	# Middle; Add to Playlist; New Playlist
 tap 176 350; tap 240 298; shot 23-keyboard 1; tap 270 454; shot 24-added 1; has "../Grün/5.opus|"			# H i Done
 key 172; tap 100 75; tap 100 228; hold 100 56; tap 100 412; sleep 1; shot 25-lists 0; tap 100 182; sleep 1; has "../Grün/5.opus|../First Light/2.mp3|../First Light/3.flac|"
 key 172; tap 100 75; tap 100 116; shot 26-playlists 1; tap 100 56; shot 27-evening 1; key 158; tap 100 104; sleep 1
@@ -96,7 +97,7 @@ blue=1; no() { echo "Bluetooth: $1"; blue=0; }; size() { stat -c %s $E/$1 2>/dev
 key 172; tap 100 242; tap 100 122; tap 100 242; shot 38-bluetooth-off 1;	# repeat all: the songs are only seconds long
  tap 100 56; shot 39-speaker-found 7; grep -q "order scan" $E/bt.txt || no "it did not search by itself"
 tap 100 182; shot 40-connected 4; grep -q "order pair 11:22" $E/bt.txt || no "no order to pair"
-card=$(size sound.raw); key 217; tap 100 56; sleep 2; a=$(size bt.raw); sleep 4; b=$(size bt.raw); shot 41-playing-on-bluetooth 0
+card=$(size sound.raw); songs; sleep 1; tap 100 56; sleep 2; a=$(size bt.raw); sleep 4; b=$(size bt.raw); shot 41-playing-on-bluetooth 0
 echo "Bluetooth: $(((b - a) * 10 / 1764)) ms of music in 4 s"; [ $((b - a)) -gt 620000 ] && [ $((b - a)) -lt 800000 ] || no "the music does not run at its speed"
 key 115; echo 600 > $E/stall; sleep 2; key 107; sleep 2; key 107; sleep 1
 [ $(size sound.raw) = $card ] || no "the phone played, too"; grep GAP $E/bt.txt && no "gaps"
@@ -116,6 +117,16 @@ shot 49-address 3; grep -qx "join 486f6d65 Pass-word1" $E/net.txt || no "the pas
 key 158; sleep 5; tail -n 2 $E/net.txt | grep -q off || no "still on after leaving the page"
 grep -q "A song that came by air" $D/.rockbox/eris-library* || no "the song is not in the library"
 key 102; sleep 1; tap 90 22; shot 52-by-the-sign 5; tap 253 22; shot 53-bluetooth-sign 2; key 172; sleep 3; [ "$(grep -c "^off" $E/net.txt)" = 2 ] || no "on and off twice"; cat $E/net.txt
+# typed search: the Search key, two letters, the best match plays; then all matches as a list. And the volume limit
+seek=1; no() { echo "search: $1"; seek=0; }
+key 217; sleep 1; tap 16 350; tap 304 298; shot 54-search 1; tap 100 125; shot 55-found-plays 3; key 158; sleep 1	# a p
+tap 304 402; tap 304 402; tap 16 350; tap 272 350; sleep 1; tap 270 454; shot 56-search-list 1			# rubbed out; a l, Show
+grep "^search" "$OUT/player.log"; grep -q "^search: al: [1-9]" "$OUT/player.log" || no "The Alphas not found"
+tap 100 75; shot 57-search-artist 1; key 158; key 217; sleep 1; tap 304 402; tap 304 402; tap 0 246; tap 32 246; shot 58-search-nothing 1
+key 172; tap 100 242; sleep 1; drag 100 400 100; sleep 2; drag 100 400 100; sleep 2; shot 59-volume-limit 0; tap 100 278; sleep 1; tap 100 278; sleep 1
+grep -q "^limit 80" "$D/.rockbox/eris-ui.txt" || no "no volume limit of 80: $(grep limit "$D/.rockbox/eris-ui.txt")"
+for i in $(seq 30); do key 115; done; shot 60-at-the-limit 1; key 172
+echo "search and limit: $([ $seek = 1 ] && echo good || echo BAD)"
 cat $E/bt.txt /tmp/bt.log $E/sound.txt; ls -l /tmp/bt /tmp/bt.lock; for t in /proc/$Q/task/*; do cat $t/wchan $t/stat; echo; done | cut -c1-90; cp $E/bt.txt "$OUT/bluetooth.txt"
 alive=1; kill -0 $Q 2>/dev/null || { alive=0; wait $Q; echo "the player ended by itself with $?"; }
 kill -9 $Q 2>/dev/null; sudo rm -f /sd
@@ -129,4 +140,4 @@ echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
 echo "Wi-Fi: $([ $air = 1 ] && echo good || echo BAD)"
 echo "Bluetooth: $([ $blue = 1 ] && echo good || echo BAD)"
 echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $air = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 53 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $blue = 1 ] && [ $air = 1 ] && [ $seek = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 60 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]

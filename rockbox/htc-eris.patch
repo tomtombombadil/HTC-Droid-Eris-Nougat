@@ -24,10 +24,10 @@ index cf7cc0f..68eaabc 100644
  audio_thread.c
 diff --git a/apps/eris_library.c b/apps/eris_library.c
 new file mode 100644
-index 0000000..ae29f29
+index 0000000..66fd993
 --- /dev/null
 +++ b/apps/eris_library.c
-@@ -0,0 +1,892 @@
+@@ -0,0 +1,896 @@
 +/*
 + * The songs on the card: read once from their tags, kept in one text file, and in memory while the player runs.
 + * After the card was with a PC only new and changed files are opened again. See eris_ui.h.
@@ -185,8 +185,11 @@ index 0000000..ae29f29
 +    return n;
 +}
 +
++static int version;
++
 +static void load(void)
 +{
++    version++;
 +    forget();
 +    int n = read_lines();
 +    if (n <= 0)
@@ -773,6 +776,7 @@ index 0000000..ae29f29
 +
 +/* ---------------------------------------------------------------- answers */
 +
++int lib_version(void) { return version; }
 +int lib_songs(void) { return n_songs; }
 +int lib_albums(void) { return n_albums; }
 +int lib_artists(void) { return n_artists; }
@@ -922,10 +926,10 @@ index 0000000..ae29f29
 +}
 diff --git a/apps/eris_ui.c b/apps/eris_ui.c
 new file mode 100644
-index 0000000..f8d93a6
+index 0000000..65a5ce4
 --- /dev/null
 +++ b/apps/eris_ui.c
-@@ -0,0 +1,2692 @@
+@@ -0,0 +1,2964 @@
 +/*
 + * The music player's own interface for the HTC Droid Eris: short lists that open to the right, a big Now Playing
 + * screen, and covers to flip through. Rockbox plays the music; its menus are never shown.
@@ -986,7 +990,7 @@ index 0000000..f8d93a6
 +#define BLUE2   0x0f4fa8
 +#define RED     0xd0342c
 +
-+enum { S_HOME, S_MUSIC, S_ARTISTS, S_ARTIST, S_ALBUMS, S_ALBUM, S_SONGS, S_PLAYLISTS, S_PLAYLIST, S_REMOVE, S_PICK,
++enum { S_HOME, S_MUSIC, S_ARTISTS, S_ARTIST, S_ALBUMS, S_ALBUM, S_SONGS, S_PLAYLISTS, S_PLAYLIST, S_REMOVE, S_PICK, S_FIND,
 +       S_SETTINGS, S_EQ, S_BT, S_ADD, S_NETS, S_ABOUT,       /* up to here: lists */
 +       S_NOW, S_COVERS, S_USB, S_WIFI, S_KEYS, S_SHEET, S_CONFIRM };
 +
@@ -1294,6 +1298,8 @@ index 0000000..f8d93a6
 +    pcm_eris_volume(bt.volume ? (bt.volume - 100) * 5 : -1000);
 +}
 +
++static int limit = 100;         /* the loudest the volume keys go, percent */
++
 +static int volume_get(void)
 +{
 +    if (bt_out)                 /* has a volume of its own: a loud speaker must not make the headphones loud */
@@ -1303,7 +1309,9 @@ index 0000000..f8d93a6
 +
 +static void volume_add(int d)
 +{
-+    int p = MAX(0, MIN(100, volume_get() + d));
++    int p = MAX(0, MIN(limit, volume_get() + d));
++    if (d > 0 && p == limit && limit < 100)
++        say("Volume limit: %d%%", limit);
 +    if (bt_out)
 +    {
 +        bt.volume = p;
@@ -1340,8 +1348,24 @@ index 0000000..f8d93a6
 +    int k = open(OWN_SETTINGS, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 +    if (k < 0)
 +        return;
-+    fdprintf(k, "dark %d\nbt %d\nbtvol %d\nbtlast %s\n", dark, bt.on, bt.volume, bt.last);
++    fdprintf(k, "dark %d\nbt %d\nbtvol %d\nbtlast %s\nlimit %d\n", dark, bt.on, bt.volume, bt.last, limit);
 +    close(k);
++}
++
++/* whatever is louder than allowed comes down */
++static void limit_now(void)
++{
++    if (bt.volume > limit)
++    {
++        bt.volume = limit;
++        if (bt_out)
++            bt_volume();
++    }
++    if (100 + global_status.volume / 5 > limit)
++    {
++        global_status.volume = (limit - 100) * 5;
++        setvol();
++    }
 +}
 +
 +static int nearest(const int *list, int n, int v)
@@ -1381,12 +1405,13 @@ index 0000000..f8d93a6
 +    dsp_eq_enable(i > 0);
 +}
 +
-+enum { SET_SHUFFLE, SET_REPEAT, SET_EQ, SET_BT, SET_OUT, SET_DARK, SET_LIGHT, SET_BRIGHT, SET_SLEEP, SET_UPDATE, SET_ABOUT, SET_N };
++enum { SET_SHUFFLE, SET_REPEAT, SET_EQ, SET_BT, SET_OUT, SET_DARK, SET_LIGHT, SET_BRIGHT, SET_SLEEP, SET_LIMIT, SET_UPDATE, SET_ABOUT, SET_N };
 +
 +static void setting_row(int i, struct row *r)
 +{
 +    static const char * const t[] = { "Shuffle", "Repeat", "Equalizer", "Bluetooth", "Sound from", "Dark mode", "Screen off after", "Brightness",
-+                                      "Sleep timer", "Update library", "About" };
++                                      "Sleep timer", "Volume limit", "Update library", "About" };
++    static char percent[8];
 +    int l = global_settings.backlight_timeout;
 +    r->label = t[i];
 +    switch (i)
@@ -1401,6 +1426,10 @@ index 0000000..f8d93a6
 +    case SET_LIGHT: r->value = light_t[l <= 0 ? 3 : nearest(light, 3, l)]; break;
 +    case SET_BRIGHT: r->value = bright_t[nearest(bright, 4, global_settings.brightness)]; break;
 +    case SET_SLEEP: r->value = sleep_t[sleep_sel]; break;
++    case SET_LIMIT:
++        snprintf(percent, sizeof(percent), "%d%%", limit);
++        r->value = limit < 100 ? percent : "Off";
++        break;
 +    }
 +}
 +
@@ -1454,6 +1483,11 @@ index 0000000..f8d93a6
 +        sleep_sel = (sleep_sel + 1) % 4;
 +        set_sleeptimer_duration(sleepy[sleep_sel]);
 +        break;
++    case SET_LIMIT:             /* off, 90, 80, 70, 60, 50, off */
++        limit = limit <= 50 ? 100 : limit - 10;
++        limit_now();
++        own_save();
++        return;
 +    case SET_UPDATE:
 +        lib_update();
 +        now.path[0] = 0;
@@ -1771,6 +1805,192 @@ index 0000000..f8d93a6
 +    return id <= S_ABOUT;
 +}
 +
++/* ---------------------------------------------------------------- typed search */
++
++static char find_text[64];
++static struct { int kind, id; } found[300];
++static int n_found, found_in = -1;      /* found_in: the state of the library that the numbers belong to */
++
++/* FIND-BEGIN (tests take this part out) */
++/* as it is compared: small letters without accents, without apostrophes, everything else that is no letter or digit is a space */
++static void fold(const char *s, char *o, size_t room)
++{
++    static const char latin[] = "aaaaaaaceeeeiiiidnooooo ouuuuytsaaaaaaaceeeeiiiidnooooo ouuuuyty"      /* U+00C0 to U+00FF */
++        "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";   /* to U+017F */
++    const unsigned char *p = (const unsigned char *)s;
++    size_t n = 0;
++
++    while (*p && n + 4 < room)
++    {
++        unsigned c = *p++;
++        if (c >= 0xc3 && c <= 0xc5 && (*p & 0xc0) == 0x80)
++            c = latin[((c & 31) << 6 | (*p++ & 63)) - 0xc0];
++        else if (c == 0xe2 && p[0] == 0x80 && (p[1] == 0x98 || p[1] == 0x99))
++        {
++            p += 2;
++            continue;
++        }
++        else if (c == '\'')
++            continue;
++        else if (c >= 'A' && c <= 'Z')
++            c += 32;
++        else if (c < 128 && !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9'))
++            c = ' ';            /* other alphabets stay as they are */
++        o[n++] = c;
++    }
++    o[n] = 0;
++}
++
++/* how well it fits: 2 every typed word begins a word, 1 they are somewhere inside, 0 not. At least one has to be in the name itself */
++static int fits(const char *want, const char *name, const char *more)
++{
++    char a[200], all[400];
++    int best = 2;
++    bool own = false;
++
++    fold(name, a, sizeof(a));
++    all[0] = ' ';
++    fold(name, all + 1, 200);
++    size_t n = strlen(all);
++    all[n++] = ' ';
++    fold(more, all + n, sizeof(all) - n);
++    while (*want)
++    {
++        char w[66] = " ";
++        size_t k = 1;
++        while (*want == ' ')
++            want++;
++        while (*want && *want != ' ')
++            w[k++] = *want++;
++        w[k] = 0;
++        if (k == 1)
++            break;
++        if (!strstr(all, w))
++        {
++            if (k < 3 || !strstr(all, w + 1))   /* a single letter: only where a word begins */
++                return 0;
++            best = 1;
++        }
++        own = own || strstr(a, w + 1);
++    }
++    return own ? best : 0;
++}
++/* FIND-END */
++
++static void find_add(int kind, int id)
++{
++    if (n_found < (int)ARRAYLEN(found))
++    {
++        found[n_found].kind = kind;
++        found[n_found++].id = id;
++    }
++}
++
++static void find_run(void)
++{
++    char want[64];
++
++    fold(find_text, want, sizeof(want));
++    n_found = 0;
++    found_in = lib_version();
++    if (!want[strspn(want, " ")])
++        return;
++    for (int good = 2; good > 0; good--)
++    {
++        for (int i = 0; i < lib_artists(); i++)
++            if (fits(want, lib_artist(i)->name, "") == good)
++                find_add(K_ARTIST, i);
++        for (int i = 0; i < lib_albums(); i++)
++        {
++            int k = lib_album_by_name(i);
++            if (fits(want, lib_album(k)->name, lib_album(k)->artist) == good)
++                find_add(K_ALBUM, k);
++        }
++        for (int i = 0; i < lib_songs(); i++)
++        {
++            int k = lib_song_by_name(i);
++            if (fits(want, lib_song(k)->title, lib_song(k)->artist) == good)
++                find_add(K_SONG, k);
++        }
++    }
++}
++
++/* after songs came or went every number is another one */
++static int finds(void)
++{
++    if (found_in != lib_version())
++        find_run();
++    return n_found;
++}
++
++static bool finding(void)
++{
++    return top_scr->id == S_KEYS && top_scr->arg == 1;
++}
++
++static void find_row(int i, struct row *r)
++{
++    static char sub[120];
++    int k = found[i].id;
++
++    if (found[i].kind == K_SONG)
++    {
++        r->label = lib_song(k)->title;
++        r->sub = lib_song(k)->artist;
++        return;
++    }
++    r->value = ">";
++    if (found[i].kind == K_ARTIST)
++    {
++        r->label = lib_artist(k)->name;
++        r->sub = "Artist";
++        return;
++    }
++    r->label = lib_album(k)->name;
++    snprintf(sub, sizeof(sub), "Album by %s", lib_album(k)->artist);
++    r->sub = sub;
++}
++
++/* an artist or album opens, a song plays and the other songs that were found follow */
++static void find_open(int i)
++{
++    if (i >= finds())
++        return;
++    if (found[i].kind == K_ARTIST)
++        push(S_ARTIST, found[i].id);
++    else if (found[i].kind == K_ALBUM)
++        push(S_ALBUM, found[i].id);
++    else
++    {
++        static int q[ARRAYLEN(found)];
++        int n = 0, at = 0;
++        for (int k = 0; k < n_found; k++)
++            if (found[k].kind == K_SONG)
++            {
++                if (k == i)
++                    at = n;
++                q[n++] = found[k].id;
++            }
++        play(q, n, at);
++    }
++}
++
++static void find_key(void)
++{
++    if (finding())
++        return;
++    if (top_scr->id == S_FIND)
++    {
++        go_back();
++        return;
++    }
++    depth = 0;
++    find_text[0] = typed[0] = 0;
++    key_for.hex[0] = 0;
++    find_run();
++    push(S_KEYS, 1);
++}
++
 +static int count(const struct scr *s)
 +{
 +    switch (s->id)
@@ -1780,6 +2000,7 @@ index 0000000..f8d93a6
 +    case S_REMOVE: return 4;
 +    case S_PLAYLIST: return pl.n;
 +    case S_PICK: return lib_playlists() + 1;
++    case S_FIND: return finds();
 +    case S_ARTISTS: return lib_artists();
 +    case S_ARTIST: return lib_artist(s->arg)->n;
 +    case S_ALBUMS: case S_COVERS: return lib_albums();
@@ -1829,6 +2050,7 @@ index 0000000..f8d93a6
 +        r->label = i ? lib_playlist_name(i - 1) : "New Playlist";
 +        r->value = i ? "" : ">";
 +        break;
++    case S_FIND: find_row(i, r); break;
 +    case S_ARTISTS:
 +        r->label = lib_artist(i)->name;
 +        r->value = ">";
@@ -1931,7 +2153,8 @@ index 0000000..f8d93a6
 +    case S_PLAYLISTS: return "Playlists";
 +    case S_PLAYLIST: return lib_playlist_name(s->arg);
 +    case S_PICK: return "Add to Playlist";
-+    case S_KEYS: return key_for.hex[0] ? "Password" : act.rename ? "Rename" : "New Playlist";
++    case S_FIND: return find_text;
++    case S_KEYS: return s->arg ? "Search" : key_for.hex[0] ? "Password" : act.rename ? "Rename" : "New Playlist";
 +    case S_SETTINGS: return "Settings";
 +    case S_EQ: return "Equalizer";
 +    case S_BT: return "Bluetooth";
@@ -2027,6 +2250,7 @@ index 0000000..f8d93a6
 +    switch (s->id)
 +    {
 +    case S_SONGS: act.kind = K_SONG; act.id = lib_song_by_name(i); break;
++    case S_FIND: act.kind = found[i].kind; act.id = found[i].id; break;
 +    case S_ALBUM: act.kind = K_SONG; act.id = lib_album(s->arg)->first + i; break;
 +    case S_ALBUMS: case S_COVERS: act.kind = K_ALBUM; act.id = lib_album_by_name(i); break;
 +    case S_ARTIST: act.kind = K_ALBUM; act.id = lib_artist(s->arg)->first + i; break;
@@ -2210,6 +2434,13 @@ index 0000000..f8d93a6
 +{
 +    char *e = typed + strlen(typed);
 +
++    if (finding())
++    {
++        printf("search: %s: %d found\n", find_text, finds());
++        if (n_found)
++            push(S_FIND, 0);
++        return;
++    }
 +    if (key_for.hex[0])
 +    {
 +        if (e - typed < 8)
@@ -2293,6 +2524,7 @@ index 0000000..f8d93a6
 +        else
 +            type_name("", false);
 +        break;
++    case S_FIND: find_open(s->sel); break;
 +    case S_ARTISTS: push(S_ARTIST, s->sel); break;
 +    case S_ARTIST: push(S_ALBUM, lib_artist(s->arg)->first + s->sel); break;
 +    case S_ALBUMS: case S_COVERS: push(S_ALBUM, lib_album_by_name(s->sel)); break;
@@ -2610,7 +2842,9 @@ index 0000000..f8d93a6
 +        else
 +            text(f_small, right - 12 - vw, y + (ROW - font_get(f_small)->height) / 2, vw + 2, 0, on ? WHITE : GREY, r.value);
 +    }
-+    if (!n)
++    if (!n && s->id == S_FIND)
++        text(f_row, 12, BAR + 120, LCD_WIDTH - 24, 1, INK, "Nothing found");
++    else if (!n)
 +    {
 +        text(f_row, 12, BAR + 120, LCD_WIDTH - 24, 1, INK, s->id == S_PLAYLISTS ? "No playlists" : s->id == S_PLAYLIST ? "An empty playlist" : "No music yet");
 +        text(f_small, 12, BAR + 150, LCD_WIDTH - 24, 1, GREY, s->id == S_PLAYLISTS || s->id == S_PLAYLIST ?
@@ -2908,17 +3142,46 @@ index 0000000..f8d93a6
 +static bool large(void)
 +{
 +    size_t n = strlen(typed);
++    if (finding())
++        return false;
 +    if (key_for.hex[0])
 +        return shift == 1;
 +    return !n || typed[n - 1] == ' ';
 +}
 +
++/* between the field and the keys: the best two of what was found so far */
++#define FOUND_Y (BAR + 54)
++#define FOUND_H 56
++static void draw_found(void)
++{
++    int n = finds();
++
++    if (!n)
++        text(f_small, 12, FOUND_Y + 44, LCD_WIDTH - 24, 1, GREY, find_text[0] ? "Nothing found" : "Type a part of a song, album or artist");
++    for (int i = 0; i < MIN(n, 2); i++)
++    {
++        struct row r = { "", NULL, "", -2 };
++        int y = FOUND_Y + i * FOUND_H;
++        find_row(i, &r);
++        text(f_row, 18, y + 7, LCD_WIDTH - 56, 0, INK, r.label);
++        text(f_small, 18, y + 31, LCD_WIDTH - 56, 0, GREY, r.sub);
++        if (*r.value == '>')
++            arrow(LCD_WIDTH - 23, y + FOUND_H / 2, 7, GREY);
++        rect(0, y + FOUND_H - 1, LCD_WIDTH, 1, L.line);
++    }
++}
++
 +static void draw_keys(void)
 +{
 +    char c[2] = { 0, 0 };
-+    bool pass = key_for.hex[0];
++    bool look = finding(), pass = !look && key_for.hex[0];
 +    const char *shown = typed;
-+    int y = KEYS_Y + 4 * KEY_H;
++    int y = KEYS_Y + 4 * KEY_H, field = look ? BAR + 6 : BAR + 64;
++    if (look)                   /* another name may have been typed since */
++    {
++        strlcpy(typed, find_text, sizeof(typed));
++        key_for.hex[0] = 0;
++    }
 +    while (width(f_big, shown) > LCD_WIDTH - 64)        /* long ones: the end counts */
 +        shown++;
 +    int w = width(f_big, shown);
@@ -2926,11 +3189,14 @@ index 0000000..f8d93a6
 +    snprintf(t, sizeof(t), pass ? "Password of %s" : "Name of the playlist", key_for.name);
 +
 +    rect(0, BAR, LCD_WIDTH, LCD_HEIGHT - BAR, PAPER);
-+    text(f_small, 20, BAR + 40, LCD_WIDTH - 40, 0, GREY, t);
-+    rect(16, BAR + 64, LCD_WIDTH - 32, 52, L.frame);
-+    rect(17, BAR + 65, LCD_WIDTH - 34, 50, PAPER);
-+    text(f_big, 28, BAR + 64 + (52 - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? shown : pass ? "" : "My Playlist");
-+    rect(typed[0] ? 30 + w : 25, BAR + 76, 2, 28, BLUE1);
++    if (look)
++        draw_found();
++    else
++        text(f_small, 20, BAR + 40, LCD_WIDTH - 40, 0, GREY, t);
++    rect(16, field, LCD_WIDTH - 32, look ? 42 : 52, L.frame);
++    rect(17, field + 1, LCD_WIDTH - 34, look ? 40 : 50, PAPER);
++    text(f_big, 28, field + ((look ? 42 : 52) - font_get(f_big)->height) / 2, LCD_WIDTH - 56, 0, typed[0] ? INK : GREY, typed[0] ? shown : pass || look ? "" : "My Playlist");
++    rect(typed[0] ? 30 + w : 25, field + (look ? 7 : 12), 2, 28, BLUE1);
 +    rect(0, KEYS_Y - 6, LCD_WIDTH, LCD_HEIGHT - KEYS_Y + 6, L.strip);
 +    for (int r = 0; r < 4; r++)
 +        for (int k = 0; k < 10; k++)
@@ -2953,7 +3219,9 @@ index 0000000..f8d93a6
 +    rect(66, y + 2, 156, KEY_H - 6, dark ? L.track : WHITE);
 +    text(f_small, 66, y + 16, 156, 1, GREY, "space");
 +    shade(226, y + 2, 92, KEY_H - 6, BLUE1, BLUE2);
-+    text(f_row, 226, y + 14, 92, 1, WHITE, pass ? "Join" : "Done");
++    if (look)
++        snprintf(t, sizeof(t), n_found < (int)ARRAYLEN(found) ? "Show %d" : "Show %d+", n_found);
++    text(f_row, 226, y + 14, 92, 1, WHITE, look ? n_found ? t : "Show" : pass ? "Join" : "Done");
 +}
 +
 +static void type_key(int x, int y)
@@ -2963,7 +3231,11 @@ index 0000000..f8d93a6
 +    char c;
 +
 +    if (y < KEYS_Y)
++    {
++        if (finding() && y >= FOUND_Y && y < FOUND_Y + 2 * FOUND_H)
++            find_open((y - FOUND_Y) / FOUND_H);
 +        return;
++    }
 +    if (r < 4)
 +    {
 +        c = key_row(r)[MIN(x / 32, 9)];
@@ -2995,6 +3267,11 @@ index 0000000..f8d93a6
 +    {
 +        typed[n] = c;
 +        typed[n + 1] = 0;
++    }
++    if (finding())
++    {
++        strlcpy(find_text, typed, sizeof(find_text));
++        find_run();
 +    }
 +}
 +
@@ -3375,11 +3652,7 @@ index 0000000..f8d93a6
 +    case BUTTON_ERIS_BACK: go_back(); break;
 +    case BUTTON_ERIS_HOME: depth = 0; dirty = true; break;
 +    case BUTTON_ERIS_SEARCH:
-+        if (top_scr->id != S_SONGS || top_scr->rm)
-+        {
-+            depth = 0;
-+            push(S_SONGS, 0);
-+        }
++        find_key();
 +        break;
 +    case BUTTON_POWER | BUTTON_REL:
 +        if (!held)
@@ -3484,10 +3757,13 @@ index 0000000..f8d93a6
 +                bt.on = line[3] == '1';
 +            else if (!strncmp(line, "btvol ", 6))
 +                bt.volume = MAX(0, MIN(100, atoi(line + 6)));
++            else if (!strncmp(line, "limit ", 6))
++                limit = MAX(50, MIN(100, atoi(line + 6)));
 +            else if (!strncmp(line, "btlast ", 7))
 +                strlcpy(bt.last, line + 7, sizeof(bt.last));
 +        close(own);
 +    }
++    limit_now();
 +    if (f_small < 0 || f_row < 0 || f_big < 0)
 +        panicf("fonts missing: %d %d %d", f_small, f_row, f_big);
 +    touchscreen_set_mode(TOUCHSCREEN_POINT);
@@ -3620,10 +3896,10 @@ index 0000000..f8d93a6
 +}
 diff --git a/apps/eris_ui.h b/apps/eris_ui.h
 new file mode 100644
-index 0000000..df0142b
+index 0000000..d44dfe6
 --- /dev/null
 +++ b/apps/eris_ui.h
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,53 @@
 +/* The music player's own interface for the HTC Droid Eris: eris_ui.c draws, eris_library.c knows the songs. */
 +#ifndef ERIS_UI_H
 +#define ERIS_UI_H
@@ -3648,6 +3924,7 @@ index 0000000..df0142b
 +void lib_start(void);           /* read the library; look for songs if there is none or the card was with a PC */
 +void lib_update(void);          /* look for new songs now */
 +void lib_mark_changed(void);    /* look for new songs at the next start */
++int lib_version(void);          /* another one whenever the numbers of songs, albums and artists changed */
 +int lib_songs(void);
 +int lib_albums(void);
 +int lib_artists(void);
