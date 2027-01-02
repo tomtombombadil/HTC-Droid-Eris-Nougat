@@ -22,39 +22,55 @@ for part in " ".join(sys.argv[1:]).split("/"):
 tap() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
 key() { ev 1 $1 1 0 0 0 / 1 $1 0 0 0 0; }
 ball() { ev 2 1 $1 0 0 0; }			# 1 = one line down
+hold() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0; sleep 0.9; ev 3 57 -1 1 330 0 0 0 0; }	# a long press
 drag() { ev 3 57 5 3 53 $(($1 * 2)) 3 54 $(($2 * 2)) 1 330 1 0 0 0 / 3 54 $(($2 + ($3 - $2) / 2)) 0 0 0 / 3 54 $(($3 * 2)) 0 0 0 / 3 57 -1 1 330 0 0 0 0; }
 shot() { sleep "$2"; python3 "$HERE/fb2png.py" $E/fb.raw "$OUT/$1.png"; }
 # the songs by title: 1 (wav), Apple (flac), Middle (opus), Zebra (mp3), Über allem (ogg)
 shot 01-start 14
-tap 100 54; shot 02-music 2			# row 1: Music
-tap 100 186; shot 03-albums 3			# row 4: Albums
-tap 100 54; shot 04-album 3			# the first one
+# rows: 86 high on the first page, 56 in the Music menu, 48 elsewhere; the first one starts at 32
+tap 100 75; shot 02-music 2; add=$(head -c 224000 $E/fb.raw | tail -c 172800 | md5sum)	# row 1: Music
+tap 100 228; shot 03-albums 3			# row 4: Albums
+tap 100 56; shot 04-album 3			# the first one
 key 158; key 139; ball 1; shot 05-back-twice 2	# Back, Menu, one line down
-key 102; tap 100 54; tap 100 54; shot 06-covers 4	# Home, Music, Covers
-key 172; tap 100 142; shot 07-settings 2
-tap 100 142; shot 08-equalizer 2
-tap 100 98; shot 09-more-bass 2; tap 100 54; key 158
+key 102; tap 100 75; tap 100 60; shot 06-covers 4	# Home, Music, Covers
+key 172; tap 100 333; shot 07-settings 2
+tap 100 152; shot 08-equalizer 2
+tap 100 104; shot 09-more-bass 2; tap 100 56; key 158
 key 217; shot 10-songs 2			# Search key: all songs
-tap 100 54; shot 11-now-playing 4		# the others follow by themselves
+tap 100 56; shot 11-now-playing 4		# the others follow by themselves
 key 115; shot 12-volume 1
 shot 13-later 3
 touch $E/stall; sleep 3; hung=1; [ -e $E/stall ] && hung=0	# the screen hangs 0.6 s in the middle of a song: nobody may hear that
 key 158; shot 14-mini-player 2
 key 172; shot 15-home-playing 2
 page() { head -c 224000 $E/fb.raw | tail -c 172800 | md5sum; }	# the middle of the screen: no battery, no clock
-tap 100 98; shot 16-add-music 2; add=$(page); key 172
+tap 100 75; tap 100 340; shot 16-add-music 2; key 172
 sleep 16; key 158; shot 17-end 1		# a key keeps the screen lit
+# playlists: hold a song, make a new one with the keyboard, add a whole album to it, take one song out
+edit=1; bad() { echo "$1"; edit=0; }; M=$D/Music; has() { [ "$(tr -d '\r' < "$M/Playlists/Hi.m3u8" 2>/dev/null | tr '\n' '|')" = "$1" ] || { bad "Hi.m3u8 is not $1:"; cat "$M/Playlists/Hi.m3u8"; }; }
+key 217; sleep 1; hold 100 152; shot 21-hold 1; tap 100 396; shot 22-add-to 2; tap 100 56; sleep 1	# Middle; Add to Playlist; New Playlist
+tap 176 350; tap 240 298; shot 23-keyboard 1; tap 270 454; shot 24-added 1; has "../Grün/5.opus|"			# H i Done
+key 172; tap 100 75; tap 100 228; hold 100 56; tap 100 396; sleep 1; shot 25-lists 0; tap 100 152; sleep 1; has "../Grün/5.opus|../First Light/2.mp3|../First Light/3.flac|"
+key 172; tap 100 75; tap 100 116; shot 26-playlists 1; tap 100 56; shot 27-evening 1; key 158; tap 100 104; sleep 1
+hold 100 104; shot 28-hold-in-list 1; tap 100 396; shot 29-taken-out 1; has "../Grün/5.opus|../First Light/3.flac|"
+# dark, and removing: the question first, then only what was chosen goes
+key 172; tap 100 333; tap 100 248; shot 30-settings-dark 1; key 172; shot 31-home-dark 1; tap 100 75; shot 32-music-dark 1; tap 100 396; shot 33-remove-dark 1
+tap 100 200; sleep 1; shot 34-remove-songs 0; tap 300 56; shot 35-question 1; tap 80 426; sleep 1; [ -e "$M/Loose/1.wav" ] || bad "Cancel removed it"
+tap 300 56; sleep 1; tap 240 426; shot 36-removed 2; [ -e "$M/Loose" ] && bad "1.wav or its folder is still there"
+key 158; tap 100 152; sleep 1; tap 300 104; sleep 1; tap 240 426; sleep 2; shot 37-album-removed 0; [ -e "$M/Grün/4.ogg" ] && bad "the album is still there"
+for f in "First Light/2.mp3" "First Light/3.flac" Evening.m3u Playlists/Hi.m3u8 "Grün/cover.jpg"; do [ -e "$M/$f" ] || bad "$f is gone, too"; done
+key 172; tap 100 333; tap 100 248; sleep 1; key 172
 touch $E/plug; sleep 2; rm $E/plug; sleep 2	# headphones in and out again
 # the lock: a tap on the power key, and then only another one helps; dark by itself: a touch lights the screen and does nothing else
 lock=1; lit() { [ $(head -c 307200 $E/fb.raw | tr -d '\0' | wc -c) -gt 1000 ]; }
 want() { if lit; then is=lit; else is=dark; fi; [ $is = $1 ] || { echo "screen $is, not $1: $2"; lock=0; }; }
 key 172; sleep 1; want lit "before the lock"; key 107; sleep 2; want dark "power tapped"
-tap 100 98; key 158; key 115; ball 1; sleep 2; want dark "locked, touched"
+tap 100 75; key 158; key 115; ball 1; sleep 2; want dark "locked, touched"
 key 107; sleep 2; want lit "power tapped again"; shot 18-unlocked 0
 for i in $(seq 90); do lit || break; sleep 1; done; echo "dark by itself after $i s"; want dark "left alone"; sleep 1
-t=$(date +%s%N); tap 100 98; for i in $(seq 60); do lit && break; sleep 0.05; done; echo "lit $((($(date +%s%N) - t) / 1000000)) ms after the touch"; sleep 2; want lit "touched"; shot 19-touched 0
+t=$(date +%s%N); tap 100 75; for i in $(seq 60); do lit && break; sleep 0.05; done; echo "lit $((($(date +%s%N) - t) / 1000000)) ms after the touch"; sleep 2; want lit "touched"; shot 19-touched 0
 [ "$(page)" = "$add" ] && { echo "the touch that lit the screen also pressed a row"; lock=0; }
-tap 100 98; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
+tap 100 75; shot 20-touched-again 2; [ "$(page)" = "$add" ] || { echo "the second touch did not press the row"; lock=0; }
 # deep sleep: never with a cable; without one soon after the lock, and again after a wake-up that no key caused
 echo 'tries 1 slept 1 ret 0 collapsed 1 exit 0 reason 0x8 pin -1' > $E/last
 slept() { stat -c %s $E/slept 2>/dev/null || echo 0; }
@@ -80,4 +96,5 @@ route=$(grep -o "sound from the [a-z]*" "$OUT/player.log" | cut -d" " -f4 | uniq
 echo "route: $route"; case "$route" in *"speaker headphones speaker ") ;; *) echo "wrong: wanted speaker headphones speaker"; sound=1;; esac
 [ $hung = 1 ] || echo "the screen was never asked to hang"
 echo "lock and touch: $([ $lock = 1 ] && echo good || echo BAD)"
-[ $alive = 1 ] && [ $lock = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 20 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
+echo "playlists and removing: $([ $edit = 1 ] && echo good || echo BAD)"
+[ $alive = 1 ] && [ $lock = 1 ] && [ $edit = 1 ] && [ $hung = 1 ] && [ $sound = 0 ] && [ "$(ls "$OUT"/*.png | wc -l)" = 37 ] && [ "$(md5sum "$OUT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -ge 14 ]
