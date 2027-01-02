@@ -4,7 +4,7 @@
 no phone functions. Underneath are a current Linux kernel (7.3.8) and [Rockbox](https://www.rockbox.org), which plays the songs. The interface is
 its own, in the style of a classic pocket player.
 
-![Four screens of EriSonic: first page, albums, Now Playing, and the Music page in dark mode](docs/images/erisonic.png)
+![Five screens of EriSonic: first page, albums, Now Playing on a Bluetooth speaker, the Music page in dark mode, and the Wi-Fi page](docs/images/erisonic.png)
 
 *Pictures from the automatic test on a stand-in phone, with made-up songs.*
 

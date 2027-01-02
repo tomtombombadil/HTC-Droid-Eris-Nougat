@@ -1,6 +1,6 @@
 # Release notes
 
-## EriSonic, the music player (runs on the phone since 2027-01-01, still a test build)
+## EriSonic, the music player (runs on the phone since 2027-01-01, still a test version)
 A Linux kernel, no Android, and
 [Rockbox](https://www.rockbox.org) from the SD card, with an interface of its own in the style of an iPod.
 Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris-kernel`.
@@ -21,10 +21,14 @@ Build: Actions > rockbox > `eris-player`, plus `eris-player-boot.img` from `eris
   The screen is on 0.7 s after the phone wakes. The longest sleep so far is 27 s, and battery life is not measured yet.
 - **Switching off:** holding End works with the cable out.
 
-- **Bluetooth** (build `eris-b6eead94`, typed commands only, not in the menus yet): paired with one speaker, by PIN and the modern way, and played music at
-  327 kbit/s without a dropout that the owner could hear. Reconnecting took under a second. Needs no file from HTC.
+- **Bluetooth** (Settings > Bluetooth): paired with one speaker, by PIN and the modern way, and played music at 327 kbit/s without a dropout that the owner
+  could hear. Its pause, next and previous buttons work. The phone connects to the last speaker by itself after a start and keeps trying while the speaker is still starting up.
+  Needs no file from HTC.
+- **Songs over Wi-Fi** (Music > Add Music, or the Wi-Fi sign at the top): the phone shows an address and a 4-digit code. A browser on the same network then shows
+  the folders: drag songs in, make folders, delete. About 0.7 MB/s. The page uses plain http, so others in the same network could listen in. Wi-Fi is on only while its page is open.
+  Wi-Fi passwords are kept readable on the SD card. Needs one file from your own phone, see the README.
 
-**Not done or not proven:** battery life, Wi-Fi transfer, Bluetooth range and battery use, video.
+**Not done or not proven:** battery life, sleeps longer than 27 s, Bluetooth range and battery use, other speakers and headphones, video.
 
 **Licence:** the player is Rockbox (GPL version 2 or later) with the changes in `rockbox/htc-eris.patch`; `rockbox/build.sh` builds it from Rockbox's own
 source. The licence texts are on the card in `.rockbox/docs`. The font is Inter (SIL Open Font License).
